@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+
+{% block title %}Attendance - Wholesale Management{% endblock %}
+
+{% block content %}
+<style>
+  .att-card { border:1px solid #e5e7eb; border-radius:12px; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,0.04);
+              transition:transform .12s ease, box-shadow .12s ease; height:100%; }
+  .att-card:hover { transform:translateY(-3px); box-shadow:0 6px 18px rgba(0,0,0,0.08); }
+  .att-avatar { width:48px; height:48px; border-radius:50%; background:var(--accent-primary,#2563eb); color:#fff;
+                display:flex; align-items:center; justify-content:center; font-weight:700; font-size:1.1rem; }
+  .att-status { font-size:.72rem; font-weight:700; padding:.25rem .6rem; border-radius:999px; }
+  .st-in     { background:#d1fae5; color:#065f46; }
+  .st-out    { background:#dbeafe; color:#1e3a8a; }
+  .st-absent { background:#f3f4f6; color:#6b7280; }
+  .att-time-row { display:flex; justify-content:space-between; font-size:.85rem; padding:.2rem 0; }
+</style>
+
+<div class="container-fluid mt-4">
+  <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-3">
+    <div>
+      <h1 class="h3 fw-bold mb-1"><i class="fas fa-clock me-2"></i>Attendance
+        <small class="text-muted ms-2" dir="rtl" style="font-size:0.6em;">الحضور</small>
+      </h1>
+      <p class="text-muted mb-0">Pick a worker to see their full daily clock-in / clock-out history.</p>
+    </div>
+    <div class="d-flex gap-2">
+      <a href="{{ url_for('attendance_clock_in') }}" class="btn btn-success"><i class="fas fa-camera me-1"></i>Clock In</a>
+      <a href="{{ url_for('attendance_clock_out') }}" class="btn btn-primary"><i class="fas fa-door-open me-1"></i>Clock Out</a>
+      <a href="{{ url_for('new_attendance') }}" class="btn btn-outline-secondary"><i class="fas fa-plus me-1"></i>Manual Entry</a>
+    </div>
+  </div>
+
+  {% if rows %}
+  <div class="row g-3">
+    {% for r in rows %}
+    <div class="col-md-6 col-lg-4">
+      <a href="{{ url_for('attendance_worker', worker_id=r.worker.id) }}" class="text-decoration-none text-reset">
+        <div class="att-card p-3">
+          <div class="d-flex align-items-center gap-3 mb-3">
+            <div class="att-avatar">{{ r.worker.name[0]|upper }}</div>
+            <div class="flex-grow-1">
+              <div class="fw-bold">{{ r.worker.name }}</div>
+              <div class="small text-muted">{{ r.worker.department }} · {{ r.worker.assigned_brand }}</div>
+            </div>
+            <span class="att-status {{ 'st-in' if r.status == 'in' else ('st-out' if r.status == 'out' else 'st-absent') }}">
+              {% if r.status == 'in' %}AT WORK{% elif r.status == 'out' %}LEFT{% else %}NOT IN{% endif %}
+            </span>
+          </div>
+
+          <div class="border-top pt-2">
+            <div class="att-time-row">
+              <span class="text-muted"><i class="fas fa-sign-in-alt me-1 text-success"></i>Clock in today</span>
+              <strong>{% if r.today and r.today.clock_in_at %}{{ r.today.clock_in_at.strftime('%H:%M') }}{% else %}—{% endif %}</strong>
+            </div>
+            <div class="att-time-row">
+              <span class="text-muted"><i class="fas fa-sign-out-alt me-1 text-primary"></i>Clock out today</span>
+              <strong>{% if r.today and r.today.clock_out_at %}{{ r.today.clock_out_at.strftime('%H:%M') }}{% else %}—{% endif %}</strong>
+            </div>
+            <div class="att-time-row">
+              <span class="text-muted"><i class="fas fa-calendar-check me-1"></i>Days present this month</span>
+              <strong>{{ r.days_present }}</strong>
+            </div>
+          </div>
+
+          <div class="text-end mt-2">
+            <span class="small text-primary">View history <i class="fas fa-arrow-right ms-1"></i></span>
+          </div>
+        </div>
+      </a>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="text-center py-5">
+    <i class="fas fa-users fa-3x text-muted mb-3"></i>
+    <h4 class="text-muted">No active workers</h4>
+    <p class="text-muted">Add workers first to start tracking attendance.</p>
+    <a href="{{ url_for('workers') }}" class="btn btn-primary"><i class="fas fa-users me-2"></i>Manage Workers</a>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

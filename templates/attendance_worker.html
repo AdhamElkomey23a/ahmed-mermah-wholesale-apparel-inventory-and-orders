@@ -1,0 +1,198 @@
+{% extends "base.html" %}
+
+{% block title %}{{ worker.name }} — Attendance{% endblock %}
+
+{% block content %}
+<style>
+  .returns-card { border:1px solid #e5e7eb; border-radius:12px; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,0.04); }
+  .stat-box { border:1px solid #e5e7eb; border-radius:10px; padding:.9rem 1rem; background:#fafafa; text-align:center; }
+  .stat-box .v { font-size:1.5rem; font-weight:700; color:#111827; }
+  .stat-box .l { font-size:.8rem; color:#6b7280; }
+  .att-table thead th { background:#f9fafb; color:#374151; font-weight:600; border-bottom:2px solid #e5e7eb; font-size:.85rem; }
+  .att-table td { vertical-align:middle; }
+  .att-photo { width:54px; height:54px; object-fit:cover; border-radius:8px; border:1px solid #e5e7eb; cursor:pointer; }
+  .att-photo-empty { width:54px; height:54px; border-radius:8px; border:1px dashed #d1d5db; background:#f9fafb;
+                     display:flex; align-items:center; justify-content:center; color:#9ca3af; }
+  .time-big { font-size:1.05rem; font-weight:700; color:#111827; }
+  .att-avatar { width:56px; height:56px; border-radius:50%; background:var(--accent-primary,#2563eb); color:#fff;
+                display:flex; align-items:center; justify-content:center; font-weight:700; font-size:1.3rem; }
+</style>
+
+<div class="container-fluid mt-4">
+  <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-3">
+    <div class="d-flex align-items-center gap-3">
+      <a href="{{ url_for('attendance') }}" class="btn btn-outline-secondary"><i class="fas fa-arrow-left"></i></a>
+      <div class="att-avatar">{{ worker.name[0]|upper }}</div>
+      <div>
+        <h1 class="h4 fw-bold mb-0">{{ worker.name }}</h1>
+        <div class="small text-muted">{{ worker.department }} · {{ worker.assigned_brand }} · {{ worker.position or 'Worker' }}</div>
+      </div>
+    </div>
+    <div class="d-flex gap-2">
+      <a href="{{ url_for('attendance_clock_in') }}" class="btn btn-sm btn-success"><i class="fas fa-camera me-1"></i>Clock In</a>
+      <a href="{{ url_for('attendance_clock_out') }}" class="btn btn-sm btn-primary"><i class="fas fa-door-open me-1"></i>Clock Out</a>
+    </div>
+  </div>
+
+  <!-- Summary -->
+  <div class="row g-3 mb-3">
+    <div class="col-4"><div class="stat-box"><div class="v">{{ present_days }}</div><div class="l">Days present</div></div></div>
+    <div class="col-4"><div class="stat-box"><div class="v">{{ full_days }}</div><div class="l">Full days (in &amp; out)</div></div></div>
+    <div class="col-4">
+      <div class="stat-box">
+        <div class="v" {% if missing_out > 0 %}style="color:#1e40af;"{% endif %}>{{ missing_out }}</div>
+        <div class="l">Missing clock-out</div>
+      </div>
+    </div>
+  </div>
+
+  {% if missing_out > 0 %}
+  <div class="alert" style="background:#dbeafe;color:#1e3a8a;border-left:4px solid #1e40af;">
+    <i class="fas fa-exclamation-triangle me-1"></i>
+    {{ missing_out }} day(s) have a clock-in but no clock-out recorded.
+  </div>
+  {% endif %}
+
+  <!-- Date filter -->
+  <div class="returns-card p-3 mb-3">
+    <form method="GET" class="row g-2 align-items-end">
+      <div class="col-auto">
+        <label class="form-label small mb-1">From</label>
+        <input type="date" name="date_from" value="{{ date_from }}" class="form-control form-control-sm">
+      </div>
+      <div class="col-auto">
+        <label class="form-label small mb-1">To</label>
+        <input type="date" name="date_to" value="{{ date_to }}" class="form-control form-control-sm">
+      </div>
+      <div class="col-auto">
+        <button type="submit" class="btn btn-sm btn-outline-primary"><i class="fas fa-filter me-1"></i>Filter</button>
+        <a href="{{ url_for('attendance_worker', worker_id=worker.id) }}" class="btn btn-sm btn-outline-secondary">Clear</a>
+      </div>
+    </form>
+  </div>
+
+  <!-- Daily history -->
+  <div class="returns-card p-0">
+    {% if records %}
+    <div class="table-responsive">
+      <table class="table att-table mb-0 align-middle">
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Clock In <span dir="rtl" class="text-muted">— الحضور</span></th>
+            <th>Clock Out <span dir="rtl" class="text-muted">— الانصراف</span></th>
+            <th>Worked</th>
+            {% if current_user.is_admin() %}<th></th>{% endif %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for a in records %}
+          <tr>
+            <td>
+              <strong>{{ a.date.strftime('%d %b %Y') }}</strong><br>
+              <small class="text-muted">{{ a.date.strftime('%A') }}</small>
+              {% if not a.present %}<br><span class="badge bg-secondary">Absent</span>{% endif %}
+            </td>
+
+            <!-- Clock In -->
+            <td>
+              <div class="d-flex align-items-center gap-2">
+                {% if a.photo %}
+                  <img src="{{ a.photo }}" class="att-photo" onclick="showPhoto(this.src)">
+                {% else %}
+                  <div class="att-photo-empty"><i class="fas fa-camera"></i></div>
+                {% endif %}
+                <div>
+                  {% if a.clock_in_at %}
+                    <div class="time-big">{{ a.clock_in_at.strftime('%I:%M:%S %p') }}</div>
+                  {% elif a.check_in_time %}
+                    <div class="time-big">{{ a.check_in_time.strftime('%I:%M %p') }}</div>
+                    <small class="text-muted">manual entry</small>
+                  {% else %}
+                    <span class="text-muted">—</span>
+                  {% endif %}
+                  {% if a.latitude and a.longitude %}
+                    <div>
+                      <a href="https://www.google.com/maps?q={{ a.latitude }},{{ a.longitude }}" target="_blank" class="small">
+                        <i class="fas fa-map-marker-alt me-1"></i>Location{% if a.location_accuracy %} (±{{ a.location_accuracy|round|int }}m){% endif %}
+                      </a>
+                    </div>
+                  {% endif %}
+                </div>
+              </div>
+            </td>
+
+            <!-- Clock Out -->
+            <td>
+              <div class="d-flex align-items-center gap-2">
+                {% if a.photo_out %}
+                  <img src="{{ a.photo_out }}" class="att-photo" onclick="showPhoto(this.src)">
+                {% else %}
+                  <div class="att-photo-empty"><i class="fas fa-camera"></i></div>
+                {% endif %}
+                <div>
+                  {% if a.clock_out_at %}
+                    <div class="time-big">{{ a.clock_out_at.strftime('%I:%M:%S %p') }}</div>
+                  {% elif a.check_out_time %}
+                    <div class="time-big">{{ a.check_out_time.strftime('%I:%M %p') }}</div>
+                    <small class="text-muted">manual entry</small>
+                  {% elif a.clock_in_at %}
+                    <span class="badge bg-warning text-dark">No clock-out</span>
+                  {% else %}
+                    <span class="text-muted">—</span>
+                  {% endif %}
+                  {% if a.latitude_out and a.longitude_out %}
+                    <div>
+                      <a href="https://www.google.com/maps?q={{ a.latitude_out }},{{ a.longitude_out }}" target="_blank" class="small">
+                        <i class="fas fa-map-marker-alt me-1"></i>Location{% if a.location_accuracy_out %} (±{{ a.location_accuracy_out|round|int }}m){% endif %}
+                      </a>
+                    </div>
+                  {% endif %}
+                </div>
+              </div>
+            </td>
+
+            <td><span class="fw-semibold">{{ a.worked_duration_str }}</span></td>
+
+            {% if current_user.is_admin() %}
+            <td class="text-end">
+              <div class="btn-group btn-group-sm">
+                <a href="{{ url_for('edit_attendance', id=a.id) }}" class="btn btn-outline-secondary" title="Edit"><i class="fas fa-edit"></i></a>
+                <form method="POST" action="{{ url_for('delete_attendance', id=a.id) }}" class="d-inline"
+                      onsubmit="return confirm('Delete this attendance record?')">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                  <button type="submit" class="btn btn-outline-danger" title="Delete"><i class="fas fa-trash"></i></button>
+                </form>
+              </div>
+            </td>
+            {% endif %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="text-center py-5">
+      <i class="fas fa-calendar-times fa-3x text-muted mb-3"></i>
+      <h5 class="text-muted">No attendance records</h5>
+      <p class="text-muted">No clock-ins recorded for {{ worker.name }} in this range.</p>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="modal fade" id="photoModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content"><div class="modal-body p-0"><img id="lightboxImg" src="" style="width:100%; display:block;"></div></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function showPhoto(src) {
+  document.getElementById('lightboxImg').src = src;
+  new bootstrap.Modal(document.getElementById('photoModal')).show();
+}
+</script>
+{% endblock %}

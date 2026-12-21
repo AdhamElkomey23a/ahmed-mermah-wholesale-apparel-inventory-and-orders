@@ -1,0 +1,232 @@
+{% extends "base.html" %}
+{% block title %}Assets & Net Profit - Wholesale Management{% endblock %}
+
+{% block content %}
+<style>
+  .returns-card { border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.04); }
+  .stat-card { border: 1px solid #e5e7eb; border-radius: 10px; padding: 1rem 1.25rem; background: #fafafa; }
+  .stat-card .stat-label { color: #6b7280; font-size: 0.85rem; }
+  .stat-card .stat-value { color: #111827; font-size: 1.4rem; font-weight: 600; }
+  .stat-card.tone-blue   { background: #eff6ff; border-color: #dbeafe; }
+  .stat-card.tone-green  { background: #f0fdf4; border-color: #bbf7d0; }
+  .stat-card.tone-amber  { background: #fffbeb; border-color: #fde68a; }
+  .stat-card.tone-rose   { background: #eff6ff; border-color: #bfdbfe; }   /* re-mapped to soft blue (no red) */
+  .stat-card.tone-slate  { background: #f8fafc; border-color: #e2e8f0; }
+  .stat-card.tone-purple { background: #faf5ff; border-color: #e9d5ff; }
+  .table-soft thead th { background: #f9fafb; color: #374151; font-weight: 600; border-bottom: 2px solid #e5e7eb; }
+  .table-soft tbody td { color: #1f2937; vertical-align: middle; font-size: 0.92rem; }
+  .net-banner {
+    border-radius: 14px; padding: 1.5rem; color: #fff;
+    background: linear-gradient(135deg, #1e40af, #3b82f6);
+  }
+  .net-banner.negative { background: linear-gradient(135deg, #0c4a6e, #0369a1); }   /* deep blue, not red */
+  .warning-blue { color: #1e40af !important; }   /* replaces text-danger */
+  .arabic-label { color: #6b7280; font-size: 0.72em; }
+  .formula-row {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 0.6rem 0; border-bottom: 1px dashed #e5e7eb;
+  }
+  .formula-row:last-child { border-bottom: 0; }
+</style>
+
+<div class="container-fluid mt-4">
+  <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-3">
+    <div>
+      <h1 class="h3 fw-bold mb-1">Assets &amp; Net Profit <small class="text-muted ms-2" dir="rtl" style="font-size:0.65em;">الأصول وصافي الربح</small></h1>
+      <p class="text-muted mb-0">Real financial position including unsold inventory as an asset, money owed to/from others. <span dir="rtl" class="arabic-label">— الوضع المالي الحقيقي شامل البضاعة في المخزن وكل ما لك وما عليك</span></p>
+    </div>
+  </div>
+
+  <!-- Big Net Worth banner -->
+  <div class="net-banner mb-4 {% if net_worth < 0 %}negative{% endif %}">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
+      <div>
+        <div style="opacity:0.85; font-size:0.9rem; text-transform:uppercase; letter-spacing:0.5px;">Net Worth <span dir="rtl">— صافي القيمة الحالية</span></div>
+        <h1 class="mb-0" style="font-size: 2.5rem;">EGP {{ "{:,.0f}".format(net_worth) }}</h1>
+        <small style="opacity:0.85;">Cash + Inventory (at cost) + Customer Receivables − Supplier Debts − Worker Advances</small>
+      </div>
+      <div class="text-end">
+        <div style="opacity:0.85; font-size:0.85rem;">Realised Profit (from items sold) <span dir="rtl">— ربح فعلي</span></div>
+        <div style="font-size: 1.5rem; font-weight: 600;">EGP {{ "{:,.0f}".format(realised_profit) }}</div>
+        <div style="opacity:0.85; font-size:0.85rem; margin-top: 0.5rem;">Potential Profit (stock still in storage) <span dir="rtl">— ربح متوقع</span></div>
+        <div style="font-size: 1.2rem; font-weight: 500;">EGP {{ "{:,.0f}".format(potential_profit) }}</div>
+      </div>
+    </div>
+  </div>
+
+  {% set if_sold_all = total_inventory_retail + cash_position + total_customer_outstanding - total_supplier_outstanding - total_advances_outstanding %}
+  {% set total_obligations = total_supplier_outstanding + total_advances_outstanding %}
+  <!-- "What if I sold everything?" projection -->
+  <div class="card mb-4" style="border: 2px solid #93c5fd; background: linear-gradient(135deg, #eff6ff, #dbeafe);">
+    <div class="card-body">
+      <h5 class="mb-3"><i class="fas fa-rocket me-2 text-primary"></i>If You Sold Everything in Stock Today <span dir="rtl" class="arabic-label">— لو بعت كل البضاعة دلوقتي</span></h5>
+      <div class="row g-3">
+        <div class="col-md-6">
+          <div class="formula-row"><span>+ Current Cash <span dir="rtl" class="arabic-label">— الكاش الحالي</span></span><strong>EGP {{ "{:,.0f}".format(cash_position) }}</strong></div>
+          <div class="formula-row"><span>+ Selling all inventory at retail price <span dir="rtl" class="arabic-label">— بيع المخزون بسعر البيع</span></span><strong class="text-success">EGP {{ "{:,.0f}".format(total_inventory_retail) }}</strong></div>
+          <div class="formula-row"><span>+ Customer receivables collected <span dir="rtl" class="arabic-label">— تحصيل من العملاء</span></span><strong>EGP {{ "{:,.0f}".format(total_customer_outstanding) }}</strong></div>
+          <div class="formula-row"><span>− Pay all supplier debts <span dir="rtl" class="arabic-label">— سداد ديون الموردين</span></span><strong class="warning-blue">−EGP {{ "{:,.0f}".format(total_supplier_outstanding) }}</strong></div>
+          <div class="formula-row"><span>− Recover all worker advances <span dir="rtl" class="arabic-label">— استرداد سُلَف العمال</span></span><strong class="warning-blue">−EGP {{ "{:,.0f}".format(total_advances_outstanding) }}</strong></div>
+        </div>
+        <div class="col-md-6 d-flex flex-column justify-content-center">
+          <div class="text-center p-3" style="background:#fff; border-radius:12px;">
+            <div class="text-muted small mb-1">Final cash if you liquidate everything today <span dir="rtl" class="arabic-label">— الكاش النهائي بعد بيع كل شيء وتسديد كل الديون</span></div>
+            <div class="display-5 fw-bold {% if if_sold_all >= 0 %}text-primary{% else %}warning-blue{% endif %}">EGP {{ "{:,.0f}".format(if_sold_all) }}</div>
+            {% if total_obligations > 0 %}
+            <small class="text-muted d-block mt-2">
+              You still owe <strong>EGP {{ "{:,.0f}".format(total_obligations) }}</strong> total. After selling all stock, you'd be left with
+              <strong>EGP {{ "{:,.0f}".format(if_sold_all) }}</strong>{% if if_sold_all < 0 %}<strong class="warning-blue"> short</strong>{% else %} clear{% endif %}.
+            </small>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Component cards -->
+  <div class="row g-3 mb-4">
+    <div class="col-lg col-md-4 col-sm-6">
+      <div class="stat-card tone-green">
+        <div class="stat-label">💰 Cash Position <span dir="rtl" class="arabic-label">— الكاش</span></div>
+        <div class="stat-value">EGP {{ "{:,.0f}".format(cash_position) }}</div>
+        <small class="text-muted">paid − all expenses</small>
+      </div>
+    </div>
+    <div class="col-lg col-md-4 col-sm-6">
+      <div class="stat-card tone-blue">
+        <div class="stat-label">📦 Inventory Value <span dir="rtl" class="arabic-label">— قيمة المخزون</span></div>
+        <div class="stat-value">EGP {{ "{:,.0f}".format(total_inventory_cost) }}</div>
+        <small class="text-muted">{{ total_inventory_units }} units × cost</small>
+      </div>
+    </div>
+    <div class="col-lg col-md-4 col-sm-6">
+      <div class="stat-card tone-purple">
+        <div class="stat-label">🧾 Customer Receivables <span dir="rtl" class="arabic-label">— مستحقات على العملاء</span></div>
+        <div class="stat-value">EGP {{ "{:,.0f}".format(total_customer_outstanding) }}</div>
+        <small class="text-muted">customers still owe you</small>
+      </div>
+    </div>
+    <div class="col-lg col-md-4 col-sm-6">
+      <div class="stat-card tone-amber">
+        <div class="stat-label">🤝 Supplier Debts <span dir="rtl" class="arabic-label">— ديون للموردين</span></div>
+        <div class="stat-value warning-blue">−EGP {{ "{:,.0f}".format(total_supplier_outstanding) }}</div>
+        <small class="text-muted">you owe suppliers</small>
+      </div>
+    </div>
+    <div class="col-lg col-md-4 col-sm-6">
+      <div class="stat-card tone-slate">
+        <div class="stat-label">🤲 Worker Advances <span dir="rtl" class="arabic-label">— سُلَف العمال</span></div>
+        <div class="stat-value warning-blue">−EGP {{ "{:,.0f}".format(total_advances_outstanding) }}</div>
+        <small class="text-muted">advances not yet deducted</small>
+      </div>
+    </div>
+  </div>
+
+  <!-- Net worth formula -->
+  <div class="returns-card p-3 mb-4">
+    <h6 class="text-muted mb-3"><i class="fas fa-calculator me-2"></i>Net Worth Formula <span dir="rtl" class="arabic-label">— معادلة صافي القيمة</span></h6>
+    <div class="formula-row"><span>+ Customer payments received <span dir="rtl" class="arabic-label">— مدفوعات العملاء</span></span><strong>EGP {{ "{:,.0f}".format(total_revenue_in) }}</strong></div>
+    <div class="formula-row"><span>+ Money transfers in (company funds) <span dir="rtl" class="arabic-label">— تحويلات داخلة للشركة</span></span><strong>EGP {{ "{:,.0f}".format(total_transfers_in) }}</strong></div>
+    <div class="formula-row"><span>− Expenses paid <span dir="rtl" class="arabic-label">— المصروفات</span></span><strong class="warning-blue">−EGP {{ "{:,.0f}".format(total_expenses_cash) }}</strong></div>
+    <div class="formula-row"><span><strong>= Cash on hand</strong> <span dir="rtl" class="arabic-label">— الكاش الحالي</span></span><strong>EGP {{ "{:,.0f}".format(cash_position) }}</strong></div>
+    <div class="formula-row"><span>+ Inventory value (units × cost) <span dir="rtl" class="arabic-label">— قيمة المخزون</span></span><strong>EGP {{ "{:,.0f}".format(total_inventory_cost) }}</strong></div>
+    <div class="formula-row"><span>+ Customer receivables (orders not fully paid) <span dir="rtl" class="arabic-label">— مستحقات على العملاء</span></span><strong>EGP {{ "{:,.0f}".format(total_customer_outstanding) }}</strong></div>
+    <div class="formula-row"><span>− Supplier debts (materials taken on credit) <span dir="rtl" class="arabic-label">— ديون للموردين</span></span><strong class="warning-blue">−EGP {{ "{:,.0f}".format(total_supplier_outstanding) }}</strong></div>
+    <div class="formula-row"><span>− Worker advances outstanding <span dir="rtl" class="arabic-label">— سُلَف العمال</span></span><strong class="warning-blue">−EGP {{ "{:,.0f}".format(total_advances_outstanding) }}</strong></div>
+    <div class="formula-row fw-bold"><span>= Net Worth <span dir="rtl" class="arabic-label">— صافي القيمة</span></span><span class="fs-5 {% if net_worth < 0 %}warning-blue{% else %}text-success{% endif %}">EGP {{ "{:,.0f}".format(net_worth) }}</span></div>
+  </div>
+
+  <!-- Per-product breakdown -->
+  <div class="returns-card mb-4">
+    <div class="px-3 py-2 border-bottom"><strong>Per-Product: Sold vs Still in Stock <span dir="rtl" class="arabic-label">— تفصيل لكل منتج: المباع مقابل المتبقي</span></strong></div>
+    <div class="table-responsive">
+      <table class="table table-soft mb-0">
+        <thead>
+          <tr>
+            <th>Product <span dir="rtl" class="arabic-label d-block">المنتج</span></th>
+            <th class="text-end">Units Sold <span dir="rtl" class="arabic-label d-block">عدد المباع</span></th>
+            <th class="text-end">Revenue <span dir="rtl" class="arabic-label d-block">الإيراد</span></th>
+            <th class="text-end">Cost <span dir="rtl" class="arabic-label d-block">التكلفة</span></th>
+            <th class="text-end">Realised Profit <span dir="rtl" class="arabic-label d-block">الربح الفعلي</span></th>
+            <th class="text-end">In Stock <span dir="rtl" class="arabic-label d-block">في المخزن</span></th>
+            <th class="text-end">Stock Cost <span dir="rtl" class="arabic-label d-block">تكلفة المخزون</span></th>
+            <th class="text-end">Stock Retail <span dir="rtl" class="arabic-label d-block">سعر بيع المخزون</span></th>
+            <th class="text-end">Potential Profit <span dir="rtl" class="arabic-label d-block">ربح متوقع</span></th>
+          </tr>
+        </thead>
+        <tbody>
+        {% for p in product_breakdown %}
+          <tr>
+            <td><strong>{{ p.product.name }}</strong> <small class="text-muted">{{ p.product.brand_group }}</small></td>
+            <td class="text-end">{{ p.units_sold }}</td>
+            <td class="text-end">{{ "{:,.0f}".format(p.revenue_realised) }}</td>
+            <td class="text-end text-muted">{{ "{:,.0f}".format(p.cost_of_sold) }}</td>
+            <td class="text-end fw-semibold {% if p.profit_realised > 0 %}text-success{% endif %}">{{ "{:,.0f}".format(p.profit_realised) }}</td>
+            <td class="text-end">{{ p.units_in_stock }}</td>
+            <td class="text-end text-muted">{{ "{:,.0f}".format(p.stock_cost) }}</td>
+            <td class="text-end">{{ "{:,.0f}".format(p.stock_retail) }}</td>
+            <td class="text-end fw-semibold {% if p.profit_potential > 0 %}text-primary{% endif %}">{{ "{:,.0f}".format(p.profit_potential) }}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="9" class="text-center text-muted py-4">No products to show yet.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Stock-on-hand detail -->
+  <div class="returns-card mb-4">
+    <div class="px-3 py-2 border-bottom"><strong>Stock on Hand — Inventory as an Asset <span dir="rtl" class="arabic-label">— الموجود في المخزن كأصل</span></strong></div>
+    <div class="table-responsive">
+      <table class="table table-soft mb-0">
+        <thead>
+          <tr>
+            <th>Product <span dir="rtl" class="arabic-label d-block">المنتج</span></th>
+            <th class="text-end">Units <span dir="rtl" class="arabic-label d-block">عدد</span></th>
+            <th class="text-end">Cost / unit <span dir="rtl" class="arabic-label d-block">تكلفة القطعة</span></th>
+            <th class="text-end">Sell / unit <span dir="rtl" class="arabic-label d-block">سعر البيع</span></th>
+            <th class="text-end">Inventory Cost <span dir="rtl" class="arabic-label d-block">تكلفة المخزون</span></th>
+            <th class="text-end">If All Sold <span dir="rtl" class="arabic-label d-block">لو اتباع كله</span></th>
+            <th>Breakdown <span dir="rtl" class="arabic-label d-block">التفاصيل</span></th>
+          </tr>
+        </thead>
+        <tbody>
+        {% for p in inventory_list %}
+          <tr>
+            <td><strong>{{ p.product.name }}</strong></td>
+            <td class="text-end fw-semibold">{{ p.units }}</td>
+            <td class="text-end text-muted">{{ "{:,.2f}".format(p.cost_price) }}</td>
+            <td class="text-end">{{ "{:,.2f}".format(p.selling_price) }}</td>
+            <td class="text-end">{{ "{:,.0f}".format(p.cost_value) }}</td>
+            <td class="text-end fw-semibold">{{ "{:,.0f}".format(p.retail_value) }}</td>
+            <td>
+              <small class="text-muted">
+              {% for c in p.cells %}
+                {{ c.color }}/{{ c.size }} ×{{ c.quantity }}{% if not loop.last %}, {% endif %}
+              {% endfor %}
+              </small>
+            </td>
+          </tr>
+        {% else %}
+          <tr><td colspan="7" class="text-center text-muted py-4">No stock on hand.</td></tr>
+        {% endfor %}
+        </tbody>
+        {% if inventory_list %}
+        <tfoot>
+          <tr style="background:#f9fafb;">
+            <th>Total <span dir="rtl" class="arabic-label">— الإجمالي</span></th>
+            <th class="text-end">{{ total_inventory_units }}</th>
+            <th></th><th></th>
+            <th class="text-end">EGP {{ "{:,.0f}".format(total_inventory_cost) }}</th>
+            <th class="text-end">EGP {{ "{:,.0f}".format(total_inventory_retail) }}</th>
+            <th></th>
+          </tr>
+        </tfoot>
+        {% endif %}
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

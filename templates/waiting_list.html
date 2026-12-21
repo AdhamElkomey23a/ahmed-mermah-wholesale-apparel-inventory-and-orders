@@ -1,0 +1,360 @@
+{% extends "base.html" %}
+{% block title %}Waiting List - Wholesale Management{% endblock %}
+
+{% block content %}
+<style>
+  .returns-card { border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.04); }
+  .stat-card { border: 1px solid #e5e7eb; border-radius: 10px; padding: 1rem 1.25rem; background: #fafafa; }
+  .stat-card .stat-label { color: #6b7280; font-size: 0.85rem; margin-bottom: 0.25rem; }
+  .stat-card .stat-value { color: #111827; font-size: 1.4rem; font-weight: 600; line-height: 1; }
+  .stat-card.tone-blue   { background: #eff6ff; border-color: #dbeafe; }
+  .stat-card.tone-amber  { background: #fffbeb; border-color: #fde68a; }
+  .stat-card.tone-slate  { background: #f8fafc; border-color: #e2e8f0; }
+  .stat-card.tone-rose   { background: #fff1f2; border-color: #fecdd3; }
+  .table-soft thead th { background: #f9fafb; color: #374151; font-weight: 600; border-bottom: 2px solid #e5e7eb; }
+  .table-soft tbody td { color: #1f2937; vertical-align: middle; }
+  .badge-soft { background: #f3f4f6; color: #374151; border: 1px solid #e5e7eb; font-weight: 500; }
+  .wait-pill { padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.85rem; font-weight: 600; display: inline-block; }
+  .wait-pill.ok       { background: #d1fae5; color: #065f46; }
+  .wait-pill.warning  { background: #fef3c7; color: #92400e; }
+  .wait-pill.overdue  { background: #fee2e2; color: #991b1b; }
+  .pay-pill { padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.78rem; font-weight: 600; }
+  .pay-pill.unpaid  { background: #fee2e2; color: #991b1b; }
+  .pay-pill.deposit { background: #fef3c7; color: #92400e; }
+  .pay-pill.paid    { background: #d1fae5; color: #065f46; }
+  .row-overdue { background: #fff7f7; }
+  .progress-pieces { height: 6px; border-radius: 3px; background: #f3f4f6; }
+  .progress-pieces > div { height: 100%; border-radius: 3px; background: #3b82f6; }
+  .short-badge { background:#fee2e2; color:#991b1b; border-radius:999px; padding:0.1rem 0.5rem; font-size:0.75rem; font-weight:600; }
+  .analysis-row { background:#fff7f7; }
+  .analysis-table th, .analysis-table td { padding: 0.3rem 0.5rem; font-size: 0.85rem; }
+  .analysis-table thead th { background: #f9fafb; color: #6b7280; font-weight: 600; border-bottom: 1px solid #e5e7eb; }
+  .agg-card { border-left: 4px solid #ef4444; background: #fff7f7; }
+</style>
+
+<div class="container-fluid mt-4">
+
+  <div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+      <h1 class="h3 fw-bold mb-1">Waiting List <small class="text-muted ms-2" dir="rtl" style="font-size:0.65em;">قائمة الانتظار</small></h1>
+      <p class="text-muted mb-0">Customers who paid (deposit or full) but haven't received their full order yet. Oldest first.</p>
+    </div>
+  </div>
+
+  <div class="row g-3 mb-4">
+    <div class="col-lg col-md-4 col-sm-6">
+      <div class="stat-card tone-blue"><div class="stat-label">Customers Waiting</div><div class="stat-value">{{ total_count }}</div></div>
+    </div>
+    {% if current_user.is_admin() %}
+    <div class="col-lg col-md-4 col-sm-6">
+      <div class="stat-card tone-slate"><div class="stat-label">Total Already Paid</div><div class="stat-value">EGP {{ "{:,.0f}".format(total_paid) }}</div></div>
+    </div>
+    <div class="col-lg col-md-4 col-sm-6">
+      <div class="stat-card tone-amber"><div class="stat-label">Total Order Value</div><div class="stat-value">EGP {{ "{:,.0f}".format(total_pending_value) }}</div></div>
+    </div>
+    {% endif %}
+    <div class="col-lg col-md-4 col-sm-6">
+      <div class="stat-card tone-rose"><div class="stat-label">Longest Wait</div><div class="stat-value">{{ longest_wait }} days</div></div>
+    </div>
+    <div class="col-lg col-md-4 col-sm-6">
+      <div class="stat-card {% if total_missing_pieces > 0 %}tone-rose{% else %}tone-green{% endif %}" {% if total_missing_pieces > 0 %}style="border-color:#fca5a5; background:#fff1f2;"{% endif %}>
+        <div class="stat-label">
+          {% if total_missing_pieces > 0 %}<i class="fas fa-exclamation-triangle text-danger me-1"></i>{% else %}<i class="fas fa-check-circle text-success me-1"></i>{% endif %}
+          Missing Pieces (Stock Alert)
+        </div>
+        <div class="stat-value {% if total_missing_pieces > 0 %}text-danger{% else %}text-success{% endif %}">
+          {{ total_missing_pieces }}
+        </div>
+        {% if total_missing_pieces > 0 %}
+          <small class="text-muted">across {{ short_orders_count }} order{% if short_orders_count != 1 %}s{% endif %}</small>
+        {% else %}
+          <small class="text-muted">all orders covered by current stock</small>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  {% if aggregate_shortage %}
+  <div class="returns-card agg-card mb-4 p-3">
+    <h6 class="mb-2 text-danger"><i class="fas fa-exclamation-triangle me-2"></i>Stock Shortage Across Waiting Orders</h6>
+    <p class="text-muted small mb-2">{{ short_orders_count }} order{% if short_orders_count != 1 %}s{% endif %} can't be fulfilled with current storage. To fulfill everyone you need:</p>
+    <div class="table-responsive">
+      <table class="table table-sm analysis-table mb-0">
+        <thead>
+          <tr>
+            <th>Product</th>
+            <th>Color</th>
+            <th>Size</th>
+            <th class="text-end">Pieces Needed</th>
+            <th class="text-end">Orders Affected</th>
+          </tr>
+        </thead>
+        <tbody>
+        {% for s in aggregate_shortage %}
+          <tr>
+            <td><strong>{{ s.product_name }}</strong></td>
+            <td><span class="badge-soft">{{ s.color }}</span></td>
+            <td><span class="badge-soft">{{ s.size }}</span></td>
+            <td class="text-end fw-bold text-danger">{{ s.short }}</td>
+            <td class="text-end"><span class="badge bg-secondary">{{ s.orders_affected }}</span></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+
+  <form class="row g-2 mb-3" method="GET" action="{{ url_for('waiting_list') }}">
+    <div class="col-md-5">
+      <input type="text" class="form-control" name="q" value="{{ q }}" placeholder="Search by order code, client name, or phone…">
+    </div>
+    <div class="col-md-3">
+      <select class="form-select" name="brand">
+        <option value="ALL" {% if brand_filter == 'ALL' %}selected{% endif %}>All Brands</option>
+        <option value="URBRAND" {% if brand_filter == 'URBRAND' %}selected{% endif %}>URBRAND</option>
+        <option value="SURVACCI" {% if brand_filter == 'SURVACCI' %}selected{% endif %}>SURVACCI</option>
+        <option value="AZIZ" {% if brand_filter == 'AZIZ' %}selected{% endif %}>AZIZ</option>
+      </select>
+    </div>
+    <div class="col-md-2"><button class="btn btn-primary w-100" type="submit"><i class="fas fa-filter me-1"></i>Filter</button></div>
+    <div class="col-md-2"><a class="btn btn-outline-secondary w-100" href="{{ url_for('waiting_list') }}"><i class="fas fa-times me-1"></i>Clear</a></div>
+  </form>
+
+  <div class="returns-card">
+    <div class="table-responsive">
+      <table class="table table-soft mb-0">
+        <thead>
+          <tr>
+            <th>Customer</th>
+            <th>Order</th>
+            <th>What They Ordered</th>
+            <th>Payment</th>
+            {% if current_user.is_admin() %}<th class="text-end">Paid / Total</th>{% endif %}
+            <th>Pieces</th>
+            <th class="text-end">Days Waiting</th>
+            <th class="text-end" style="min-width:160px;">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+        {% for r in rows %}
+          {% set o = r.order %}
+          {% set pay_status = o.payment_status %}
+          {% set pieces_total = o.total_pieces or 0 %}
+          {% set pieces_done = o.delivered_pieces or 0 %}
+          {% set pieces_pct = (pieces_done / pieces_total * 100) if pieces_total else 0 %}
+          <tr class="{% if r.urgency == 'overdue' %}row-overdue{% endif %}">
+            <td>
+              <strong>{{ o.client_name }}</strong>
+              {% if o.phone_number %}<br><small class="text-muted">{{ o.phone_number }}</small>{% endif %}
+            </td>
+            <td>
+              <strong>{{ o.order_code }}</strong>
+              <br><span class="badge {% if o.brand == 'URBRAND' %}bg-primary{% elif o.brand == 'SURVACCI' %}bg-info{% else %}bg-warning text-dark{% endif %}">{{ o.brand }}</span>
+            </td>
+            <td>
+              <small>{{ r.items_text }}</small>
+              {% if r.has_shortage %}
+                <br>
+                <button class="btn btn-link p-0 short-badge text-decoration-none" type="button" data-bs-toggle="collapse" data-bs-target="#analysis_{{ o.id }}">
+                  <i class="fas fa-exclamation-triangle me-1"></i>Stock short — see analysis
+                </button>
+              {% elif r.all_cells %}
+                <br><small class="text-success"><i class="fas fa-check-circle me-1"></i>Stock available <button class="btn btn-link p-0 small text-decoration-none ms-2" type="button" data-bs-toggle="collapse" data-bs-target="#analysis_{{ o.id }}">view</button></small>
+              {% endif %}
+            </td>
+            <td>
+              {% if pay_status == 'paid' %}
+                <span class="pay-pill paid"><i class="fas fa-check me-1"></i>Paid in full</span>
+              {% elif pay_status == 'deposit' %}
+                <span class="pay-pill deposit">Deposit only</span>
+              {% else %}
+                <span class="pay-pill unpaid">Unpaid</span>
+              {% endif %}
+            </td>
+            {% if current_user.is_admin() %}
+            <td class="text-end">
+              <small class="text-success fw-semibold">{{ "{:,.0f}".format(o.paid_amount or 0) }}</small> /
+              <small class="text-muted">{{ "{:,.0f}".format(o.net_amount) }}</small>
+              {% if o.remaining_amount > 0 %}
+                <br><small class="text-warning">remaining: {{ "{:,.0f}".format(o.remaining_amount) }}</small>
+              {% endif %}
+            </td>
+            {% endif %}
+            <td>
+              <small><strong>{{ pieces_done }}</strong> / {{ pieces_total }}</small>
+              <div class="progress-pieces mt-1"><div style="width:{{ pieces_pct if pieces_pct <= 100 else 100 }}%"></div></div>
+            </td>
+            <td class="text-end">
+              <span class="wait-pill {{ r.urgency }}">{{ r.days_waiting }} day{% if r.days_waiting != 1 %}s{% endif %}</span>
+            </td>
+            <td class="text-end">
+              {% if current_user.can_add() %}
+              <button class="btn btn-sm btn-success" type="button" data-bs-toggle="modal" data-bs-target="#pickupModal{{ o.id }}">
+                <i class="fas fa-truck-loading me-1"></i>Pickup
+              </button>
+              {% endif %}
+              {% if current_user.is_admin() %}
+              <form method="POST" action="{{ url_for('cancel_order_refund', id=o.id) }}" class="d-inline" onsubmit="return confirm('Cancel order {{ o.order_code }} and refund deposit? This DELETES the order from the system.');">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                <button class="btn btn-sm btn-outline-danger" title="Cancel & refund"><i class="fas fa-times me-1"></i>Cancel</button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+
+          {% if r.all_cells %}
+          <tr class="collapse {% if r.has_shortage %}analysis-row{% endif %}" id="analysis_{{ o.id }}">
+            <td colspan="8" class="p-3">
+              <h6 class="text-muted mb-2"><i class="fas fa-search me-2"></i>Stock Analysis for {{ o.order_code }}</h6>
+              <div class="table-responsive">
+                <table class="table table-sm analysis-table mb-0">
+                  <thead>
+                    <tr>
+                      <th>Product</th><th>Color</th><th>Size</th>
+                      <th class="text-end">Ordered</th>
+                      <th class="text-end">In Storage</th>
+                      <th class="text-end">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                  {% for cell in r.all_cells %}
+                    <tr>
+                      <td>{{ cell.product_name }}</td>
+                      <td><span class="badge-soft">{{ cell.color }}</span></td>
+                      <td><span class="badge-soft">{{ cell.size }}</span></td>
+                      <td class="text-end fw-semibold">{{ cell.needed }}</td>
+                      <td class="text-end {% if cell.in_stock < cell.needed %}text-danger{% else %}text-success{% endif %}">{{ cell.in_stock }}</td>
+                      <td class="text-end">
+                        {% if cell.short > 0 %}
+                          <span class="short-badge">Short by {{ cell.short }}</span>
+                        {% else %}
+                          <span class="text-success small"><i class="fas fa-check me-1"></i>OK</span>
+                        {% endif %}
+                      </td>
+                    </tr>
+                  {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+            </td>
+          </tr>
+          {% endif %}
+        {% else %}
+          <tr><td colspan="8" class="text-center text-muted py-5">
+            <i class="fas fa-check-circle fa-2x mb-2 text-success"></i><br>
+            All paid orders have been delivered. Nothing waiting.
+          </td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <p class="text-muted small mt-3 mb-0">
+    <i class="fas fa-info-circle me-1"></i>
+    Wait color legend:
+    <span class="wait-pill ok ms-2">0–6 days</span>
+    <span class="wait-pill warning ms-2">7–13 days</span>
+    <span class="wait-pill overdue ms-2">14+ days (overdue)</span>
+  </p>
+
+</div>
+
+<!-- ===== Pickup Modals (admin only — involve money) ===== -->
+{% if current_user.is_admin() %}
+{% for r in rows %}
+  {% set o = r.order %}
+  {% set pieces_remaining = o.pieces_remaining_to_deliver %}
+  {% set money_remaining = o.remaining_amount or 0 %}
+  <div class="modal fade" id="pickupModal{{ o.id }}" tabindex="-1">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+      <div class="modal-content" style="max-height: 90vh;">
+        <form method="POST" action="{{ url_for('pickup_order', id=o.id) }}" style="display:flex; flex-direction:column; min-height:0; flex:1;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+          <div class="modal-header bg-light flex-shrink-0">
+            <h5 class="modal-title"><i class="fas fa-truck-loading me-2 text-success"></i>Customer Pickup — {{ o.order_code }}</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body" style="overflow-y:auto; min-height:0;">
+            <div class="d-flex flex-wrap gap-3 small mb-3 px-1 py-2 bg-light rounded">
+              <div><span class="text-muted">Customer:</span> <strong>{{ o.client_name }}</strong></div>
+              <div><span class="text-muted">Order:</span> <strong>{{ o.order_code }}</strong> · <span class="badge bg-secondary">{{ o.brand }}</span></div>
+              <div><span class="text-muted">Pieces:</span> <strong>{{ o.delivered_pieces or 0 }}</strong>/{{ o.total_pieces }} <span class="text-warning">({{ pieces_remaining }} left)</span></div>
+              <div><span class="text-muted">Money:</span> <strong class="text-success">EGP {{ "{:,.0f}".format(o.paid_amount or 0) }}</strong> paid · <span class="text-warning">EGP {{ "{:,.0f}".format(money_remaining) }}</span> remaining</div>
+            </div>
+
+            <div class="row g-3">
+              <div class="col-md-6">
+                <label class="form-label">Pieces Picked Up This Trip</label>
+                <input type="number" class="form-control" name="pieces" min="0" max="{{ pieces_remaining }}" value="{{ pieces_remaining }}">
+                <small class="text-muted">Default = pick up all remaining ({{ pieces_remaining }}). Lower it for partial pickup.</small>
+              </div>
+              <div class="col-md-6">
+                <label class="form-label">Money Received This Pickup (EGP)</label>
+                <div class="input-group">
+                  <input type="number" class="form-control" name="payment_received" min="0" step="0.01" value="0" placeholder="0.00">
+                  <span class="input-group-text">EGP</span>
+                </div>
+                <small class="text-muted">Optional. Customer pays at pickup? Enter it here.</small>
+              </div>
+              <div class="col-12">
+                <label class="form-label">What's happening with this pickup?</label>
+                <div class="d-grid gap-2">
+                  {% if money_remaining > 0 %}
+                  <label class="border rounded p-2 d-flex align-items-start gap-2" style="cursor:pointer;">
+                    <input type="radio" name="action" value="full_paid" class="form-check-input mt-1">
+                    <div>
+                      <strong class="text-success">Pickup all + Customer pays the rest now</strong>
+                      <div class="small text-muted">Picks up all remaining {{ pieces_remaining }} pcs · adds EGP {{ "{:,.0f}".format(money_remaining) }} to paid · marks Delivered</div>
+                    </div>
+                  </label>
+                  <label class="border rounded p-2 d-flex align-items-start gap-2" style="cursor:pointer;">
+                    <input type="radio" name="action" value="full_deposit" class="form-check-input mt-1">
+                    <div>
+                      <strong class="text-warning">Pickup all + Settle with deposit</strong>
+                      <div class="small text-muted">Deposit accepted as final payment · remaining → 0 (no extra money) · marks Delivered</div>
+                    </div>
+                  </label>
+                  <label class="border rounded p-2 d-flex align-items-start gap-2" style="cursor:pointer;">
+                    <input type="radio" name="action" value="full_owes" class="form-check-input mt-1">
+                    <div>
+                      <strong class="text-danger">Pickup all + Customer still owes</strong>
+                      <div class="small text-muted">Picks up all {{ pieces_remaining }} pcs · marks Delivered · keeps EGP {{ "{:,.0f}".format(money_remaining) }} debt</div>
+                    </div>
+                  </label>
+                  {% else %}
+                  <label class="border rounded p-2 d-flex align-items-start gap-2" style="cursor:pointer;">
+                    <input type="radio" name="action" value="full_paid" class="form-check-input mt-1" checked>
+                    <div>
+                      <strong class="text-success">Pickup all (already fully paid)</strong>
+                      <div class="small text-muted">Picks up all remaining {{ pieces_remaining }} pcs · marks Delivered</div>
+                    </div>
+                  </label>
+                  {% endif %}
+                  <label class="border rounded p-2 d-flex align-items-start gap-2" style="cursor:pointer;">
+                    <input type="radio" name="action" value="partial" class="form-check-input mt-1" checked>
+                    <div>
+                      <strong class="text-primary">Partial pickup — customer comes back later</strong>
+                      <div class="small text-muted">Records the pieces above only · order stays on Waiting List</div>
+                    </div>
+                  </label>
+                </div>
+              </div>
+              <div class="col-12">
+                <label class="form-label small text-muted">Notes (optional)</label>
+                <input type="text" class="form-control" name="notes" placeholder="e.g. customer will pick up the rest tomorrow">
+              </div>
+            </div>
+          </div>
+          <div class="modal-footer flex-shrink-0">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+            <button type="submit" class="btn btn-success"><i class="fas fa-save me-1"></i>Save Pickup</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+{% endfor %}
+{% endif %}
+{% endblock %}

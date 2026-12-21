@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+
+{% block title %}Audit {{ audit.date.strftime('%Y-%m-%d') }} - جرد{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h3 class="mb-0">{{ audit.title or 'Stock Audit' }}</h3>
+            <small class="text-muted">{{ audit.date.strftime('%Y-%m-%d') }} — by {{ audit.user.username if audit.user else 'Unknown' }}</small>
+        </div>
+        <a href="{{ url_for('stock_audit') }}" class="btn btn-outline-secondary"><i class="fas fa-arrow-left"></i> Back</a>
+    </div>
+
+    {% if shortages %}
+    <div class="alert" style="background:#dbeafe;color:#1e3a8a;border-left:4px solid #1e40af;">
+        <strong><i class="fas fa-exclamation-triangle"></i> Shortage detected / يوجد عجز:</strong>
+        {{ audit.total_short_pieces }} piece(s) missing across {{ shortages|length }} item(s).
+        <span dir="rtl">عدد {{ audit.total_short_pieces }} قطعة ناقصة في {{ shortages|length }} صنف.</span>
+    </div>
+    {% else %}
+    <div class="alert alert-success">
+        <strong><i class="fas fa-check-circle"></i> No shortages.</strong>
+        Physical count matches or exceeds system. / المخزون مطابق أو زائد عن النظام.
+    </div>
+    {% endif %}
+
+    <div class="row mb-4">
+        <div class="col-md-3">
+            <div class="card text-center"><div class="card-body">
+                <small class="text-muted">Items audited / أصناف</small>
+                <h4 class="mb-0">{{ items|length }}</h4>
+            </div></div>
+        </div>
+        <div class="col-md-3">
+            <div class="card text-center"><div class="card-body">
+                <small class="text-muted">Total discrepancy / فروقات</small>
+                <h4 class="mb-0">{{ audit.total_discrepancy_pieces }}</h4>
+            </div></div>
+        </div>
+        <div class="col-md-3">
+            <div class="card text-center" style="border-left:4px solid #1e40af;"><div class="card-body">
+                <small class="text-muted">Shortage / نقص</small>
+                <h4 class="mb-0" style="color:#1e40af;">{{ audit.total_short_pieces }}</h4>
+            </div></div>
+        </div>
+        <div class="col-md-3">
+            <div class="card text-center" style="border-left:4px solid #16a34a;"><div class="card-body">
+                <small class="text-muted">Surplus / زيادة</small>
+                <h4 class="mb-0 text-success">{{ audit.total_over_pieces }}</h4>
+            </div></div>
+        </div>
+    </div>
+
+    {% if audit.notes %}
+    <div class="card mb-3"><div class="card-body">
+        <strong>Notes / ملاحظات:</strong><br>{{ audit.notes }}
+    </div></div>
+    {% endif %}
+
+    <div class="card">
+        <div class="card-header"><strong>Audit results / نتائج الجرد</strong></div>
+        <div class="card-body p-0">
+            <table class="table mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Product / المنتج</th>
+                        <th>Storage</th>
+                        <th>Color / اللون</th>
+                        <th>Size / المقاس</th>
+                        <th class="text-end">System / النظام</th>
+                        <th class="text-end">Real / فعلي</th>
+                        <th class="text-end">Diff / الفرق</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for it in items %}
+                    {% set diff = it.discrepancy %}
+                    <tr {% if diff > 0 %}style="background:#eff6ff;"{% elif diff < 0 %}style="background:#f0fdf4;"{% endif %}>
+                        <td>{{ it.product_type.name if it.product_type else '—' }}</td>
+                        <td><span class="badge bg-secondary">{{ it.storage_type }}</span></td>
+                        <td>{{ it.color }}</td>
+                        <td>{{ it.size or '—' }}</td>
+                        <td class="text-end">{{ it.system_quantity }}</td>
+                        <td class="text-end">{{ it.real_quantity }}</td>
+                        <td class="text-end fw-bold" {% if diff > 0 %}style="color:#1e40af;"{% elif diff < 0 %}style="color:#16a34a;"{% endif %}>
+                            {{ diff }}
+                        </td>
+                        <td>
+                            {% if diff > 0 %}
+                                <span class="badge" style="background:#1e40af;">Short / نقص</span>
+                            {% elif diff < 0 %}
+                                <span class="badge bg-success">Surplus / زيادة</span>
+                            {% else %}
+                                <span class="badge bg-light text-dark">OK</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+
+{% block title %}Client Management{% endblock %}
+
+{% block content %}
+<style>
+  .returns-card { border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.04); }
+  .stat-card { border: 1px solid #e5e7eb; border-radius: 10px; padding: 1rem 1.25rem; background: #fafafa; }
+  .stat-card .stat-label { color: #6b7280; font-size: 0.85rem; margin-bottom: 0.25rem; }
+  .stat-card .stat-value { color: #111827; font-size: 1.4rem; font-weight: 600; line-height: 1; }
+  .stat-card.tone-blue   { background: #eff6ff; border-color: #dbeafe; }
+  .stat-card.tone-amber  { background: #fffbeb; border-color: #fde68a; }
+  .stat-card.tone-slate  { background: #f8fafc; border-color: #e2e8f0; }
+  .stat-card.tone-green  { background: #f0fdf4; border-color: #bbf7d0; }
+  .table-soft thead th { background: #f9fafb; color: #374151; font-weight: 600; border-bottom: 2px solid #e5e7eb; }
+  .table-soft tbody td { color: #1f2937; vertical-align: middle; }
+  .badge-soft { background: #f3f4f6; color: #374151; border: 1px solid #e5e7eb; font-weight: 500; }
+  .outstanding-pill { background: #fef3c7; color: #92400e; padding: 0.15rem 0.6rem; border-radius: 999px; font-size: 0.85rem; font-weight: 600; }
+  .row-clickable { cursor: pointer; }
+  .row-clickable:hover { background: #f9fafb; }
+</style>
+
+<div class="container-fluid mt-4">
+  <div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+      <h1 class="h3 fw-bold mb-1">Customer CRM <small class="text-muted ms-2" dir="rtl" style="font-size:0.65em;">إدارة العملاء</small></h1>
+      <p class="text-muted mb-0">Searchable customer directory with full purchase history per client.</p>
+    </div>
+    <button type="button" class="btn btn-primary btn-lg" data-bs-toggle="modal" data-bs-target="#addClientModal">
+      <i class="fas fa-plus me-2"></i>Add New Client
+    </button>
+  </div>
+
+  <!-- KPI cards -->
+  <div class="row g-3 mb-4">
+    <div class="col-md-3 col-sm-6">
+      <div class="stat-card tone-blue"><div class="stat-label">Total Customers</div><div class="stat-value">{{ summary.total_clients }}</div></div>
+    </div>
+    <div class="col-md-3 col-sm-6">
+      <div class="stat-card tone-green"><div class="stat-label">Lifetime Revenue</div><div class="stat-value">EGP {{ "{:,.0f}".format(summary.total_revenue) }}</div></div>
+    </div>
+    <div class="col-md-3 col-sm-6">
+      <div class="stat-card tone-amber"><div class="stat-label">Outstanding</div><div class="stat-value">EGP {{ "{:,.0f}".format(summary.total_outstanding) }}</div></div>
+    </div>
+    <div class="col-md-3 col-sm-6">
+      <div class="stat-card tone-slate"><div class="stat-label">Customers w/ Balance</div><div class="stat-value">{{ summary.with_outstanding }}</div></div>
+    </div>
+  </div>
+
+  <!-- Search + sort -->
+  <form class="row g-2 mb-3" method="GET" action="{{ url_for('clients') }}">
+    <div class="col-md-6">
+      <input type="text" class="form-control" name="q" value="{{ q }}" placeholder="Search by name, phone, or email…">
+    </div>
+    <div class="col-md-3">
+      <select class="form-select" name="sort">
+        <option value="name"        {% if sort == 'name' %}selected{% endif %}>Sort: Name (A→Z)</option>
+        <option value="revenue"     {% if sort == 'revenue' %}selected{% endif %}>Sort: Revenue (high→low)</option>
+        <option value="outstanding" {% if sort == 'outstanding' %}selected{% endif %}>Sort: Outstanding (high→low)</option>
+        <option value="recent"      {% if sort == 'recent' %}selected{% endif %}>Sort: Most recent order</option>
+      </select>
+    </div>
+    <div class="col-md-2"><button class="btn btn-primary w-100" type="submit"><i class="fas fa-filter me-1"></i>Apply</button></div>
+    <div class="col-md-1"><a class="btn btn-outline-secondary w-100" href="{{ url_for('clients') }}" title="Clear"><i class="fas fa-times"></i></a></div>
+  </form>
+
+  <!-- Directory -->
+  <div class="returns-card">
+    <div class="table-responsive">
+      <table class="table table-soft table-hover mb-0 align-middle">
+        <thead>
+          <tr>
+            <th>Customer</th>
+            <th>Contact</th>
+            <th class="text-end">Orders</th>
+            <th class="text-end">Lifetime Revenue</th>
+            <th class="text-end">Paid</th>
+            <th class="text-end">Outstanding</th>
+            <th>Last Order</th>
+            <th class="text-end" style="min-width: 200px;">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+        {% for r in rows %}
+          <tr class="row-clickable" onclick="window.location='{{ url_for('client_profile', client_id=r.client.id) }}'">
+            <td>
+              <strong>{{ r.client.name }}</strong>
+              {% if r.client.address %}<br><small class="text-muted">{{ r.client.address }}</small>{% endif %}
+            </td>
+            <td>
+              {% if r.client.phone_number %}<i class="fas fa-phone fa-xs me-1 text-muted"></i>{{ r.client.phone_number }}<br>{% endif %}
+              {% if r.client.email %}<small class="text-muted"><i class="fas fa-envelope fa-xs me-1"></i>{{ r.client.email }}</small>{% endif %}
+            </td>
+            <td class="text-end fw-semibold">{{ r.total_orders }}</td>
+            <td class="text-end">EGP {{ "{:,.0f}".format(r.total_revenue) }}</td>
+            <td class="text-end text-success">{{ "{:,.0f}".format(r.total_paid) }}</td>
+            <td class="text-end">
+              {% if r.outstanding > 0 %}
+                <span class="outstanding-pill">EGP {{ "{:,.0f}".format(r.outstanding) }}</span>
+              {% else %}
+                <span class="text-muted small">—</span>
+              {% endif %}
+            </td>
+            <td><small>{{ r.last_order.strftime('%Y-%m-%d') if r.last_order else 'No orders yet' }}</small></td>
+            <td class="text-end" onclick="event.stopPropagation()">
+              <a href="{{ url_for('client_profile', client_id=r.client.id) }}" class="btn btn-sm btn-outline-primary"><i class="fas fa-id-card me-1"></i>Profile</a>
+              {% if current_user.is_admin() %}
+              <a href="{{ url_for('edit_client', client_id=r.client.id) }}" class="btn btn-sm btn-outline-secondary" title="Edit"><i class="fas fa-edit"></i></a>
+              <form action="{{ url_for('delete_client', client_id=r.client.id) }}" method="POST" style="display: inline;" onsubmit="return confirm('Delete this client?');">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-sm btn-link text-muted" title="Delete"><i class="fas fa-times-circle"></i></button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+        {% else %}
+          <tr><td colspan="8" class="text-center text-muted py-4">No customers found.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Add Client Modal -->
+<div class="modal fade" id="addClientModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Add New Client</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="POST" action="{{ url_for('clients') }}">
+                {{ form.hidden_tag() }}
+                <div class="modal-body">
+                    <div class="mb-3">
+                        {{ form.name.label(class="form-label") }}
+                        {{ form.name(class="form-control") }}
+                    </div>
+                    <div class="mb-3">
+                        {{ form.phone_number.label(class="form-label") }}
+                        {{ form.phone_number(class="form-control") }}
+                    </div>
+                    <div class="mb-3">
+                        {{ form.email.label(class="form-label") }}
+                        {{ form.email(class="form-control") }}
+                    </div>
+                    <div class="mb-3">
+                        {{ form.address.label(class="form-label") }}
+                        {{ form.address(class="form-control", rows="3") }}
+                    </div>
+                    <div class="mb-3">
+                        {{ form.notes.label(class="form-label") }}
+                        {{ form.notes(class="form-control", rows="2") }}
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    {{ form.submit(class="btn btn-primary") }}
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+

@@ -1,0 +1,290 @@
+{% extends "base.html" %}
+{% block title %}Clock In - Wholesale Management{% endblock %}
+
+{% block content %}
+<style>
+  .returns-card { border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.04); }
+  .stat-card { border: 1px solid #e5e7eb; border-radius: 10px; padding: 1rem 1.25rem; background: #fafafa; }
+  .stat-card .stat-label { color: #6b7280; font-size: 0.85rem; }
+  .stat-card .stat-value { color: #111827; font-size: 1.4rem; font-weight: 600; }
+  .camera-frame {
+    position: relative; width: 100%; max-width: 480px; margin: 0 auto;
+    aspect-ratio: 4/3; background: #111; border-radius: 12px;
+    overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+  }
+  .camera-frame video, .camera-frame canvas, .camera-frame img {
+    width: 100%; height: 100%; object-fit: cover; display: block;
+  }
+  .camera-frame .placeholder {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    color: #9ca3af; font-size: 0.9rem; gap: 0.5rem; padding: 1rem; text-align: center;
+  }
+  .camera-frame canvas { display: none; }
+  .gps-pill {
+    display: inline-flex; align-items: center; gap: 0.4rem;
+    padding: 0.3rem 0.75rem; border-radius: 999px; font-size: 0.85rem; font-weight: 600;
+    background: #f3f4f6; color: #6b7280;
+  }
+  .gps-pill.ok { background: #d1fae5; color: #065f46; }
+  .gps-pill.error { background: #fee2e2; color: #991b1b; }
+  .photo-thumb {
+    width: 50px; height: 50px; object-fit: cover;
+    border-radius: 6px; border: 1px solid #e5e7eb;
+    cursor: pointer;
+  }
+  .table-soft thead th { background: #f9fafb; color: #374151; font-weight: 600; border-bottom: 2px solid #e5e7eb; }
+  .table-soft tbody td { color: #1f2937; vertical-align: middle; }
+</style>
+
+<div class="container-fluid mt-4">
+  <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-3">
+    <div>
+      <h1 class="h3 fw-bold mb-1">Clock In <small class="text-muted ms-2" dir="rtl" style="font-size:0.65em;">تسجيل الحضور</small></h1>
+      <p class="text-muted mb-0">Take a selfie and your phone's GPS will be recorded with the time.</p>
+    </div>
+    <a href="{{ url_for('attendance') }}" class="btn btn-outline-secondary"><i class="fas fa-list me-1"></i>View Attendance Records</a>
+  </div>
+
+  <div class="row g-4">
+    <div class="col-lg-7">
+      <div class="returns-card p-4">
+        <h5 class="mb-3"><i class="fas fa-camera me-2 text-primary"></i>Capture Clock-In</h5>
+
+        <form method="POST" action="{{ url_for('attendance_clock_in') }}" id="clockForm">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+          <input type="hidden" name="photo" id="photoData">
+          <input type="hidden" name="latitude" id="latData">
+          <input type="hidden" name="longitude" id="lngData">
+
+          {% if current_user.is_admin() %}
+          <div class="mb-3">
+            <label class="form-label">Worker</label>
+            <select class="form-select form-select-lg" name="worker_id" id="workerSelect" required>
+              <option value="">— Select worker —</option>
+              {% for w in workers %}
+                <option value="{{ w.id }}">{{ w.name }} <small>({{ w.department }})</small></option>
+              {% endfor %}
+            </select>
+            <small class="text-muted">Admin: pick any active worker. (Workers see no picker — they auto-clock as themselves.)</small>
+          </div>
+          {% elif my_worker %}
+          <div class="mb-3 alert alert-light border d-flex align-items-center gap-3">
+            <i class="fas fa-user-check fa-2x text-success"></i>
+            <div>
+              <div class="text-muted small">Clocking in as</div>
+              <div class="fs-5 fw-bold">{{ my_worker.name }}</div>
+              <div class="small text-muted">{{ my_worker.department }} · {{ my_worker.assigned_brand }}</div>
+            </div>
+            <input type="hidden" id="workerSelect" value="{{ my_worker.id }}">
+          </div>
+          {% else %}
+          <div class="alert alert-warning">
+            <i class="fas fa-exclamation-triangle me-2"></i>
+            <strong>No worker linked to your account.</strong>
+            Ask an admin to link your login (<code>{{ current_user.username }}</code>) to a worker record before you can clock in.
+          </div>
+          {% endif %}
+
+          <div class="camera-frame mb-3" id="cameraFrame">
+            <video id="cameraVideo" autoplay playsinline muted style="display:none;"></video>
+            <canvas id="cameraCanvas"></canvas>
+            <img id="capturedPhoto" alt="" style="display:none;">
+            <div class="placeholder" id="cameraPlaceholder">
+              <i class="fas fa-camera fa-2x"></i>
+              <span>Click "Start Camera" to begin</span>
+              <small class="text-muted">Your browser will ask for camera + location permission. Both are required.</small>
+            </div>
+          </div>
+
+          <div class="d-flex gap-2 mb-3">
+            <button type="button" class="btn btn-outline-primary" id="startCamBtn" onclick="startCamera()"><i class="fas fa-video me-1"></i>Start Camera</button>
+            <button type="button" class="btn btn-primary" id="captureBtn" onclick="capturePhoto()" disabled><i class="fas fa-camera me-1"></i>Capture</button>
+            <button type="button" class="btn btn-outline-secondary" id="retakeBtn" onclick="retakePhoto()" disabled><i class="fas fa-redo me-1"></i>Retake</button>
+          </div>
+
+          <div class="mb-3">
+            <span class="gps-pill" id="gpsPill"><i class="fas fa-location-dot"></i><span id="gpsText">Location not yet captured</span></span>
+          </div>
+
+          <button type="submit" class="btn btn-success btn-lg w-100" id="submitBtn" disabled>
+            <i class="fas fa-check me-2"></i>Clock In Now
+          </button>
+        </form>
+
+        {% if success_worker_id %}
+        <div class="alert alert-success mt-3 mb-0">
+          <i class="fas fa-check-circle me-2"></i>Clock-in saved successfully.
+        </div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="col-lg-5">
+      {% if current_user.is_admin() %}
+      <div class="returns-card p-3 h-100">
+        <h5 class="mb-3"><i class="fas fa-users me-2 text-primary"></i>Today's Clock-Ins ({{ today_clock_ins|length }})</h5>
+        <div class="table-responsive">
+          <table class="table table-soft table-sm">
+            <thead><tr><th></th><th>Worker</th><th>Time</th><th>GPS</th></tr></thead>
+            <tbody>
+            {% for a in today_clock_ins %}
+              <tr>
+                <td>
+                  {% if a.photo %}
+                    <img src="{{ a.photo }}" alt="" class="photo-thumb" onclick="openPhoto(this.src)">
+                  {% else %}
+                    <div class="photo-thumb bg-light d-flex align-items-center justify-content-center"><i class="fas fa-user text-muted"></i></div>
+                  {% endif %}
+                </td>
+                <td><strong>{{ a.worker.name }}</strong><br><small class="text-muted">{{ a.worker.department }}</small></td>
+                <td><small>{% if a.clock_in_at %}{{ a.clock_in_at.strftime('%H:%M') }}{% elif a.check_in_time %}{{ a.check_in_time.strftime('%H:%M') }}{% else %}—{% endif %}</small></td>
+                <td>
+                  {% if a.latitude and a.longitude %}
+                    <a href="https://www.google.com/maps?q={{ a.latitude }},{{ a.longitude }}" target="_blank" class="small"><i class="fas fa-map-marker-alt me-1"></i>map</a>
+                  {% else %}<small class="text-muted">—</small>{% endif %}
+                </td>
+              </tr>
+            {% else %}
+              <tr><td colspan="4" class="text-center text-muted py-4">No clock-ins yet today.</td></tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {% else %}
+        <!-- Non-admin: show only their own status today -->
+        <div class="returns-card p-3 h-100">
+          <h5 class="mb-3"><i class="fas fa-clock me-2 text-primary"></i>Your Status Today</h5>
+          {% if today_clock_ins %}
+            {% set me = today_clock_ins[0] %}
+            <div class="text-center">
+              {% if me.photo %}<img src="{{ me.photo }}" alt="" style="max-width:200px;border-radius:8px;margin-bottom:0.75rem;">{% endif %}
+              <p class="mb-1"><span class="badge bg-success fs-6">Clocked in</span></p>
+              <p class="text-muted small">at {{ (me.clock_in_at or me.created_at).strftime('%H:%M') }}</p>
+            </div>
+          {% else %}
+            <div class="text-center py-4 text-muted">
+              <i class="fas fa-circle-info fa-2x mb-2"></i>
+              <p>You haven't clocked in yet today.</p>
+            </div>
+          {% endif %}
+        </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<!-- Photo lightbox -->
+<div class="modal fade" id="photoModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-body p-0"><img id="lightboxImg" src="" style="width:100%; display:block;"></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const video = document.getElementById('cameraVideo');
+const canvas = document.getElementById('cameraCanvas');
+const captured = document.getElementById('capturedPhoto');
+const placeholder = document.getElementById('cameraPlaceholder');
+const startBtn = document.getElementById('startCamBtn');
+const capBtn   = document.getElementById('captureBtn');
+const retBtn   = document.getElementById('retakeBtn');
+const submitBtn= document.getElementById('submitBtn');
+const photoData= document.getElementById('photoData');
+const gpsPill  = document.getElementById('gpsPill');
+const gpsText  = document.getElementById('gpsText');
+const latInput = document.getElementById('latData');
+const lngInput = document.getElementById('lngData');
+let stream = null;
+
+function updateSubmitState() {
+  const ok = !!photoData.value && document.getElementById('workerSelect').value;
+  submitBtn.disabled = !ok;
+}
+
+async function startCamera() {
+  try {
+    placeholder.style.display = 'none';
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+      audio: false
+    });
+    video.srcObject = stream;
+    video.style.display = 'block';
+    startBtn.disabled = true;
+    capBtn.disabled = false;
+  } catch (err) {
+    placeholder.style.display = 'flex';
+    placeholder.innerHTML = '<i class="fas fa-exclamation-triangle text-warning fa-2x"></i>' +
+      '<span>Camera blocked or unavailable</span>' +
+      '<small class="text-muted">' + (err.message || err) + '</small>';
+  }
+  // Get GPS too
+  if (navigator.geolocation) {
+    navigator.geolocation.getCurrentPosition(
+      pos => {
+        latInput.value = pos.coords.latitude;
+        lngInput.value = pos.coords.longitude;
+        gpsPill.classList.add('ok');
+        gpsText.textContent = `Location captured (±${Math.round(pos.coords.accuracy)}m)`;
+      },
+      err => {
+        gpsPill.classList.add('error');
+        gpsText.textContent = 'Location not available — ' + (err.message || 'permission denied');
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    );
+  }
+}
+
+function capturePhoto() {
+  const w = video.videoWidth, h = video.videoHeight;
+  if (!w || !h) return;
+  // scale down to ~640 wide and compress
+  const targetW = Math.min(640, w);
+  const scale = targetW / w;
+  canvas.width = targetW;
+  canvas.height = Math.round(h * scale);
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.7);
+  photoData.value = dataUrl;
+  captured.src = dataUrl;
+  captured.style.display = 'block';
+  video.style.display = 'none';
+  capBtn.disabled = true;
+  retBtn.disabled = false;
+  updateSubmitState();
+}
+
+function retakePhoto() {
+  captured.style.display = 'none';
+  video.style.display = 'block';
+  photoData.value = '';
+  capBtn.disabled = false;
+  retBtn.disabled = true;
+  updateSubmitState();
+}
+
+// Add listener if it's a select element
+const _ws = document.getElementById('workerSelect');
+if (_ws && _ws.tagName === 'SELECT') {
+  _ws.addEventListener('change', updateSubmitState);
+}
+updateSubmitState();
+
+window.addEventListener('beforeunload', () => {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+});
+
+function openPhoto(src) {
+  document.getElementById('lightboxImg').src = src;
+  new bootstrap.Modal(document.getElementById('photoModal')).show();
+}
+</script>
+{% endblock %}

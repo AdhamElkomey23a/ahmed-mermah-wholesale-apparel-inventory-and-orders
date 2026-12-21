@@ -1,0 +1,385 @@
+{% extends "base.html" %}
+{% block title %}Returns Management - Wholesale Management{% endblock %}
+
+{% block content %}
+<style>
+  .returns-card {
+    border: 1px solid #e5e7eb;
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+  }
+  .stat-card {
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+    padding: 1rem 1.25rem;
+    background: #fafafa;
+  }
+  .stat-card .stat-label { color: #6b7280; font-size: 0.85rem; margin-bottom: 0.25rem; }
+  .stat-card .stat-value { color: #111827; font-size: 1.4rem; font-weight: 600; line-height: 1; }
+  .stat-card.tone-blue   { background: #eff6ff; border-color: #dbeafe; }
+  .stat-card.tone-amber  { background: #fffbeb; border-color: #fde68a; }
+  .stat-card.tone-slate  { background: #f8fafc; border-color: #e2e8f0; }
+  .stat-card.tone-green  { background: #f0fdf4; border-color: #bbf7d0; }
+  .table-soft thead th { background: #f9fafb; color: #374151; font-weight: 600; border-bottom: 2px solid #e5e7eb; }
+  .table-soft tbody td { color: #1f2937; vertical-align: middle; }
+  .badge-soft { background: #f3f4f6; color: #374151; border: 1px solid #e5e7eb; font-weight: 500; }
+  .returned-pill { background: #fef3c7; color: #92400e; padding: 0.15rem 0.5rem; border-radius: 999px; font-size: 0.8rem; }
+  .net-pill { background: #dbeafe; color: #1e40af; padding: 0.15rem 0.5rem; border-radius: 999px; font-size: 0.85rem; font-weight: 600; }
+  .cell-row { background: #fafafa; }
+  .cell-row:hover { background: #f3f4f6; }
+  .cell-row.fully-returned { opacity: 0.5; }
+  .step-pill {
+    display: inline-block; padding: 0.25rem 0.75rem; border-radius: 999px;
+    background: #e5e7eb; color: #374151; font-size: 0.8rem; font-weight: 600; margin-right: 0.5rem;
+  }
+  .step-pill.active { background: #1e40af; color: #fff; }
+  .step-pill.done { background: #059669; color: #fff; }
+</style>
+
+<div class="container-fluid mt-4">
+
+  <div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+      <h1 class="h3 fw-bold mb-1">Returns Management <small class="text-muted ms-2" dir="rtl" style="font-size:0.65em;">إدارة المرتجعات</small></h1>
+      <p class="text-muted mb-0">Log items that customers return from existing orders. Originals are preserved for audit.</p>
+    </div>
+    <button class="btn btn-primary btn-lg" type="button" onclick="startReturn()">
+      <i class="fas fa-plus me-2"></i>Create Return
+    </button>
+  </div>
+
+  <!-- Soft summary cards -->
+  <div class="row g-3 mb-4">
+    <div class="col-md-3 col-sm-6">
+      <div class="stat-card tone-blue"><div class="stat-label">Total Returns</div><div class="stat-value">{{ total_returns_count }}</div></div>
+    </div>
+    <div class="col-md-3 col-sm-6">
+      <div class="stat-card tone-amber"><div class="stat-label">Pieces Returned</div><div class="stat-value">{{ total_returned_qty }}</div></div>
+    </div>
+    {% if current_user.is_admin() %}
+    <div class="col-md-3 col-sm-6">
+      <div class="stat-card tone-slate"><div class="stat-label">Refunded Amount</div><div class="stat-value">EGP {{ "{:,.0f}".format(total_returned_amount) }}</div></div>
+    </div>
+    {% endif %}
+    <div class="col-md-3 col-sm-6">
+      <div class="stat-card tone-green"><div class="stat-label">Orders With Returns</div><div class="stat-value">{{ orders|selectattr('returned_amount', 'gt', 0)|list|length }}</div></div>
+    </div>
+  </div>
+
+  <!-- Recent returns log -->
+  <div class="returns-card mb-4">
+    <div class="px-3 py-2 border-bottom d-flex justify-content-between align-items-center">
+      <strong class="text-dark">Recent Returns</strong>
+      <span class="text-muted small">last 50</span>
+    </div>
+    <div class="table-responsive">
+      <table class="table table-soft mb-0">
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Order</th>
+            <th>Item</th>
+            <th>Color / Size</th>
+            <th class="text-end">Qty</th>
+            {% if current_user.is_admin() %}<th class="text-end">Refund (EGP)</th>{% endif %}
+            <th>Reason</th>
+            <th>By</th>
+            {% if current_user.is_admin() %}<th></th>{% endif %}
+          </tr>
+        </thead>
+        <tbody>
+        {% for r in recent_returns %}
+          <tr>
+            <td><small class="text-muted">{{ r.created_at.strftime('%Y-%m-%d %H:%M') if r.created_at else '-' }}</small></td>
+            <td>{% if r.order %}<strong>{{ r.order.order_code }}</strong><br><small class="text-muted">{{ r.order.client_name }}</small>{% else %}-{% endif %}</td>
+            <td>
+              {% if r.order_item %}
+                {% if r.order_item.is_custom_product %}{{ r.order_item.custom_product_name or 'Custom' }}
+                {% elif r.order_item.product_type %}{{ r.order_item.product_type.name }}
+                {% else %}-{% endif %}
+              {% else %}-{% endif %}
+            </td>
+            <td>
+              {% if r.color or r.size %}
+                <span class="badge badge-soft">{{ r.color or '—' }} / {{ r.size or '—' }}</span>
+              {% else %}<span class="text-muted small">—</span>{% endif %}
+            </td>
+            <td class="text-end fw-semibold">{{ r.quantity }}</td>
+            {% if current_user.is_admin() %}<td class="text-end">{{ "{:,.2f}".format(r.amount_refunded) }}</td>{% endif %}
+            <td><small>{{ r.reason or '-' }}</small></td>
+            <td><small class="text-muted">{{ r.user.username if r.user else '-' }}</small></td>
+            {% if current_user.is_admin() %}
+            <td>
+              <form method="POST" action="{{ url_for('delete_return', return_id=r.id) }}" onsubmit="return confirm('Cancel this return? Order amount will be restored.')" class="d-inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                <button class="btn btn-sm btn-link text-muted" title="Cancel return"><i class="fas fa-times-circle"></i></button>
+              </form>
+            </td>
+            {% endif %}
+          </tr>
+        {% else %}
+          <tr><td colspan="{% if current_user.is_admin() %}9{% else %}7{% endif %}" class="text-center text-muted py-4">No returns yet. Click "Create Return" to record one.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+
+<!-- ====== Create Return Modal — 2 steps ====== -->
+<div class="modal fade" id="returnModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-xl">
+    <div class="modal-content">
+      <div class="modal-header bg-light border-bottom">
+        <div class="d-flex align-items-center w-100">
+          <h5 class="modal-title mb-0 me-4"><i class="fas fa-undo me-2 text-primary"></i>Create Return</h5>
+          <span class="step-pill" id="pillStep1">1. Select Order</span>
+          <span class="step-pill" id="pillStep2">2. Choose Items</span>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+
+      <!-- ===== STEP 1: pick order ===== -->
+      <div class="modal-body" id="step1">
+        <p class="text-muted">Search for the order the customer is returning from. Click on it to continue.</p>
+        <input type="text" class="form-control form-control-lg mb-3" id="orderSearch"
+               placeholder="Search by order code, client name, or phone…" autocomplete="off">
+        <div class="table-responsive" style="max-height: 60vh; overflow-y: auto;">
+          <table class="table table-soft table-hover">
+            <thead>
+              <tr>
+                <th>Order Code</th>
+                <th>Client</th>
+                <th>Brand</th>
+                <th>Date</th>
+                {% if current_user.is_admin() %}<th class="text-end">Original</th>{% endif %}
+                {% if current_user.is_admin() %}<th class="text-end">Net (after returns)</th>{% endif %}
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="orderListBody">
+              <tr><td colspan="{% if current_user.is_admin() %}7{% else %}5{% endif %}" class="text-center text-muted py-4">Loading orders…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- ===== STEP 2: pick color / size cells ===== -->
+      <div class="modal-body d-none" id="step2">
+        <button type="button" class="btn btn-link p-0 mb-2" onclick="goBackToStep1()"><i class="fas fa-arrow-left me-1"></i>Back to order list</button>
+        <div id="step2OrderHeader" class="alert alert-light border mb-3"></div>
+        <form id="returnForm" method="POST" action="">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+          <div id="itemsContainer"></div>
+
+          <div class="row g-2 mt-3 pt-3 border-top">
+            <div class="col-md-5">
+              <label class="form-label text-muted small">Reason</label>
+              <select class="form-select" name="reason">
+                <option value="">— Select reason —</option>
+                <option>Wrong size</option>
+                <option>Wrong color</option>
+                <option>Defective / damaged</option>
+                <option>Customer changed mind</option>
+                <option>Wrong product shipped</option>
+                <option>Other</option>
+              </select>
+            </div>
+            <div class="col-md-7">
+              <label class="form-label text-muted small">Notes (optional)</label>
+              <input type="text" class="form-control" name="notes" placeholder="e.g. Returned to warehouse, restocked">
+            </div>
+          </div>
+
+          <div class="d-flex justify-content-between align-items-center mt-3 pt-3 border-top">
+            {% if current_user.is_admin() %}
+            <div>
+              <span class="text-muted">Refund Total: </span>
+              <span id="refundTotal" class="fs-4 fw-bold text-primary">EGP 0</span>
+            </div>
+            {% endif %}
+            <div>
+              <button type="button" class="btn btn-outline-secondary me-2" data-bs-dismiss="modal">Cancel</button>
+              <button type="submit" class="btn btn-primary"><i class="fas fa-save me-1"></i>Save Return</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+let returnModal = null;
+const returnModalEl = document.getElementById('returnModal');
+const step1 = document.getElementById('step1');
+const step2 = document.getElementById('step2');
+const orderListBody = document.getElementById('orderListBody');
+const orderSearch = document.getElementById('orderSearch');
+const itemsContainer = document.getElementById('itemsContainer');
+const refundTotal = document.getElementById('refundTotal');
+const returnForm = document.getElementById('returnForm');
+const pill1 = document.getElementById('pillStep1');
+const pill2 = document.getElementById('pillStep2');
+const headerBox = document.getElementById('step2OrderHeader');
+
+function startReturn() {
+  if (typeof bootstrap === 'undefined') {
+    alert('Page is still loading, please wait a moment and try again.');
+    return;
+  }
+  if (!returnModal) returnModal = new bootstrap.Modal(returnModalEl);
+  showStep(1);
+  orderSearch.value = '';
+  loadOrders('');
+  returnModal.show();
+}
+
+function showStep(n) {
+  if (n === 1) {
+    step1.classList.remove('d-none'); step2.classList.add('d-none');
+    pill1.classList.add('active'); pill1.classList.remove('done');
+    pill2.classList.remove('active','done');
+  } else {
+    step1.classList.add('d-none'); step2.classList.remove('d-none');
+    pill1.classList.remove('active'); pill1.classList.add('done');
+    pill2.classList.add('active');
+  }
+}
+function goBackToStep1() { showStep(1); }
+
+function brandBadge(b) {
+  const c = b === 'URBRAND' ? 'primary' : (b === 'SURVACCI' ? 'info' : 'warning text-dark');
+  return `<span class="badge bg-${c}">${b}</span>`;
+}
+
+let searchDebounce = null;
+orderSearch.addEventListener('input', () => {
+  clearTimeout(searchDebounce);
+  searchDebounce = setTimeout(() => loadOrders(orderSearch.value.trim()), 200);
+});
+
+function loadOrders(q) {
+  orderListBody.innerHTML = '<tr><td colspan="{% if current_user.is_admin() %}7{% else %}5{% endif %}" class="text-center text-muted py-4">Loading…</td></tr>';
+  fetch(`/api/orders/search?q=${encodeURIComponent(q)}`)
+    .then(r => r.json())
+    .then(data => {
+      if (!data.success || !data.orders.length) {
+        orderListBody.innerHTML = '<tr><td colspan="{% if current_user.is_admin() %}7{% else %}5{% endif %}" class="text-center text-muted py-4">No orders found.</td></tr>';
+        return;
+      }
+      orderListBody.innerHTML = '';
+      data.orders.forEach(o => {
+        const tr = document.createElement('tr');
+        tr.style.cursor = 'pointer';
+        tr.innerHTML = `
+          <td><strong>${o.order_code}</strong></td>
+          <td>${o.client_name}<br><small class="text-muted">${o.phone_number || ''}</small></td>
+          <td>${brandBadge(o.brand)}</td>
+          <td><small>${o.date || '-'}</small></td>
+          {% if current_user.is_admin() %}<td class="text-end">${o.total_amount.toLocaleString()}</td>{% endif %}
+          {% if current_user.is_admin() %}<td class="text-end fw-semibold">${o.net_amount.toLocaleString()}</td>{% endif %}
+          <td class="text-end"><button class="btn btn-sm btn-outline-primary">Choose →</button></td>`;
+        tr.addEventListener('click', () => pickOrder(o.id));
+        orderListBody.appendChild(tr);
+      });
+    });
+}
+
+function pickOrder(orderId) {
+  showStep(2);
+  itemsContainer.innerHTML = '<p class="text-muted text-center py-3">Loading items…</p>';
+  if (refundTotal) refundTotal.textContent = 'EGP 0';
+  returnForm.action = `/returns/new/${orderId}`;
+
+  fetch(`/api/order/${orderId}/items`)
+    .then(r => r.json())
+    .then(data => {
+      if (!data.success) { itemsContainer.innerHTML = '<p class="text-danger">Failed to load.</p>'; return; }
+      const o = data.order;
+      headerBox.innerHTML = `
+        <div class="d-flex justify-content-between align-items-center flex-wrap">
+          <div>
+            <strong>${o.order_code}</strong> &middot; ${o.client_name} &middot; ${brandBadge(o.brand)}
+          </div>
+          {% if current_user.is_admin() %}
+          <div class="text-muted small">
+            Original: <strong class="text-dark">EGP ${o.total_amount.toLocaleString()}</strong>
+            &middot; Already returned: <strong class="text-dark">EGP ${o.returned_amount.toLocaleString()}</strong>
+            &middot; Net: <strong class="text-primary">EGP ${o.net_amount.toLocaleString()}</strong>
+          </div>
+          {% endif %}
+        </div>`;
+
+      if (!data.items.length) {
+        itemsContainer.innerHTML = '<p class="text-muted text-center py-3">This order has no items.</p>';
+        return;
+      }
+      itemsContainer.innerHTML = '';
+      data.items.forEach((it, idx) => {
+        const card = document.createElement('div');
+        card.className = 'returns-card mb-3 p-3';
+        let cellsHTML = '';
+        it.cells.forEach(cell => {
+          const fully = cell.remaining <= 0;
+          const colorLabel = cell.color || '—';
+          const sizeLabel  = cell.size  || '—';
+          const inputName  = `cell_qty[${it.id}][${cell.color}][${cell.size}]`;
+          cellsHTML += `
+            <tr class="cell-row ${fully ? 'fully-returned' : ''}">
+              <td><span class="badge badge-soft">${colorLabel}</span></td>
+              <td><span class="badge badge-soft">${sizeLabel}</span></td>
+              <td class="text-end">${cell.ordered}</td>
+              <td class="text-end"><span class="returned-pill">${cell.returned}</span></td>
+              <td class="text-end fw-semibold">${cell.remaining}</td>
+              <td class="text-end">
+                <input type="number" class="form-control form-control-sm cell-qty text-end"
+                       name="${inputName}" min="0" max="${cell.remaining}" value="0"
+                       data-price="${it.unit_price}" ${fully ? 'disabled' : ''}>
+              </td>
+            </tr>`;
+        });
+        card.innerHTML = `
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <h6 class="mb-0"><i class="fas fa-tshirt me-2 text-muted"></i>${it.name}</h6>
+            {% if current_user.is_admin() %}<small class="text-muted">Unit price: <strong class="text-dark">EGP ${(it.unit_price || 0).toLocaleString()}</strong></small>{% endif %}
+          </div>
+          <div class="table-responsive">
+            <table class="table table-sm table-soft mb-0">
+              <thead>
+                <tr>
+                  <th>Color</th><th>Size</th>
+                  <th class="text-end">Ordered</th>
+                  <th class="text-end">Already Returned</th>
+                  <th class="text-end">Remaining</th>
+                  <th class="text-end" style="width:120px;">Return Qty</th>
+                </tr>
+              </thead>
+              <tbody>${cellsHTML}</tbody>
+            </table>
+          </div>`;
+        itemsContainer.appendChild(card);
+      });
+      itemsContainer.querySelectorAll('.cell-qty').forEach(inp => inp.addEventListener('input', recalcRefund));
+      recalcRefund();
+    });
+}
+
+function recalcRefund() {
+  let total = 0;
+  itemsContainer.querySelectorAll('.cell-qty').forEach(inp => {
+    const qty = parseInt(inp.value) || 0;
+    const max = parseInt(inp.max) || 0;
+    if (qty > max) inp.value = max;
+    const price = parseFloat(inp.dataset.price) || 0;
+    total += Math.min(qty, max) * price;
+  });
+  if (refundTotal) refundTotal.textContent = 'EGP ' + total.toLocaleString(undefined, {maximumFractionDigits: 0});
+}
+</script>
+{% endblock %}

@@ -1,0 +1,602 @@
+{% extends "base.html" %}
+
+{% block title %}{{ worker.name }} Report - Wholesale Management{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <!-- Header -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="d-flex justify-content-between align-items-center">
+                <div class="d-flex align-items-center">
+                    <div class="avatar-circle me-3">
+                        {{ worker.name[0].upper() }}
+                    </div>
+                    <div>
+                        <h1 class="display-6 mb-1">{{ worker.name }}</h1>
+                        <p class="text-muted mb-0">{{ worker.position }} • Hired {{ worker.hire_date.strftime('%d %b %Y') }}</p>
+                    </div>
+                </div>
+                <div class="btn-group">
+                    <a href="{{ url_for('edit_worker', id=worker.id) }}" class="btn btn-outline-primary">
+                        <i class="fas fa-edit me-2"></i>Edit Worker
+                    </a>
+                    <a href="{{ url_for('workers') }}" class="btn btn-outline-secondary">
+                        <i class="fas fa-users me-2"></i>All Workers
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Date Range Filter -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-body">
+                    <form method="GET" class="row g-3 align-items-end">
+                        <div class="col-md-3">
+                            <label class="form-label">From Date</label>
+                            <input type="date" name="date_from" class="form-control" value="{{ date_from }}">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">To Date</label>
+                            <input type="date" name="date_to" class="form-control" value="{{ date_to }}">
+                        </div>
+                        <div class="col-md-3">
+                            <button type="submit" class="btn btn-primary">
+                                <i class="fas fa-filter me-1"></i>Update Report
+                            </button>
+                        </div>
+                        <div class="col-md-3 text-end">
+                            <span class="text-muted">{{ date_from.strftime('%d %b %Y') }} - {{ date_to.strftime('%d %b %Y') }}</span>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Summary Statistics -->
+    <div class="row mb-4">
+        <div class="col-md-2 col-6">
+            <div class="card text-center">
+                <div class="card-body">
+                    <h3 class="text-primary">{{ stats.total_days }}</h3>
+                    <p class="text-muted mb-0">Days Worked</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-2 col-6">
+            <div class="card text-center">
+                <div class="card-body">
+                    <h3 class="text-warning">{{ "{:.1f}".format(stats.total_overtime) }}</h3>
+                    <p class="text-muted mb-0">Overtime Hours</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-2 col-6">
+            <div class="card text-center">
+                <div class="card-body">
+                    <h3 class="text-success">{{ "{:,.0f}".format(stats.total_salary) }}</h3>
+                    <p class="text-muted mb-0">Total Earned (EGP)</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-2 col-6">
+            <div class="card text-center">
+                <div class="card-body">
+                    <h3 class="text-danger">{{ "{:,.0f}".format(stats.total_deductions) }}</h3>
+                    <p class="text-muted mb-0">Deductions (EGP)</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-2 col-6">
+            <div class="card text-center">
+                <div class="card-body">
+                    <h3 class="text-info">{{ "{:,.0f}".format(stats.total_bonuses) }}</h3>
+                    <p class="text-muted mb-0">Bonuses (EGP)</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-2 col-6">
+            <div class="card text-center border-primary">
+                <div class="card-body">
+                    <h3 class="text-primary">{{ "{:,.0f}".format(stats.net_salary_after_advances) }}</h3>
+                    <p class="text-muted mb-0"><strong>Net (after advances)</strong></p>
+                    {% if stats.advances_in_period > 0 %}
+                    <small class="text-warning d-block">− EGP {{ "{:,.0f}".format(stats.advances_in_period) }} advances</small>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    {% if current_user.is_admin() %}
+    <!-- ===== Payroll Settlement (Close Worker's Account) ===== -->
+    <div class="card mb-4" style="border: 1px solid #bbf7d0; background: #f0fdf4;">
+      <div class="card-header bg-transparent border-bottom" style="border-color: #bbf7d0 !important;">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+          <div>
+            <h5 class="mb-0"><i class="fas fa-money-check-alt me-2 text-success"></i>Payroll Settlement <small class="text-muted" dir="rtl" style="font-size:0.65em;">قفل الحساب</small></h5>
+            <small class="text-muted">Salaries don't reduce your profit until you actually pay the worker. Click below to close their account for a period.</small>
+          </div>
+          <button class="btn btn-success" type="button" data-bs-toggle="modal" data-bs-target="#settleModal">
+            <i class="fas fa-money-bill-wave me-1"></i>Settle / Close Account
+          </button>
+        </div>
+      </div>
+      <div class="card-body p-0">
+        <div class="table-responsive">
+          <table class="table table-sm mb-0">
+            <thead style="background:#dcfce7;">
+              <tr>
+                <th>Paid On</th>
+                <th>Period</th>
+                <th class="text-end">Gross</th>
+                <th class="text-end">− Advances</th>
+                <th class="text-end">± Adjustments</th>
+                <th class="text-end">Net Paid</th>
+                <th>By</th>
+                <th class="text-end">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+            {% for p in worker.payrolls|sort(attribute='created_at', reverse=True) %}
+              <tr>
+                <td><small>{{ p.created_at.strftime('%Y-%m-%d') if p.created_at else '-' }}</small></td>
+                <td><small>{{ p.period_start.strftime('%b %d') }} → {{ p.period_end.strftime('%b %d, %Y') }}</small></td>
+                <td class="text-end">{{ "{:,.0f}".format(p.gross_salary) }}</td>
+                <td class="text-end text-warning">{{ "{:,.0f}".format(p.advances_deducted) }}</td>
+                <td class="text-end"><small>+{{ "{:,.0f}".format(p.extra_bonus) }} / −{{ "{:,.0f}".format(p.extra_deductions) }}</small></td>
+                <td class="text-end fw-bold text-success">{{ "{:,.0f}".format(p.net_paid) }}</td>
+                <td><small class="text-muted">{{ p.user.username if p.user else '—' }}</small></td>
+                <td class="text-end">
+                  <form method="POST" action="{{ url_for('delete_payroll', payroll_id=p.id) }}" class="d-inline" onsubmit="return confirm('Reverse this settlement? The expense entry will also be removed.');">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                    <button class="btn btn-sm btn-link text-muted" title="Reverse"><i class="fas fa-undo"></i></button>
+                  </form>
+                </td>
+              </tr>
+            {% else %}
+              <tr><td colspan="8" class="text-center text-muted py-3">No settlements yet — salary is only accrued (work done) until you click Settle.</td></tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Settle Modal -->
+    <div class="modal fade" id="settleModal" tabindex="-1">
+      <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content">
+          <form method="POST" action="{{ url_for('settle_payroll', id=worker.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+            <div class="modal-header bg-light">
+              <h5 class="modal-title"><i class="fas fa-money-bill-wave me-2 text-success"></i>Settle / Close Account for {{ worker.name }}</h5>
+              <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+              <p class="text-muted small mb-3">
+                Suggested amounts are pre-filled from the current period. Adjust as needed — only the final <strong>Net Paid</strong> value will be recorded as an expense.
+              </p>
+              <div class="row g-3">
+                <div class="col-md-6">
+                  <label class="form-label">Period Start</label>
+                  <input type="date" class="form-control" name="period_start" id="ps" value="{{ date_from.isoformat() if date_from }}" required>
+                </div>
+                <div class="col-md-6">
+                  <label class="form-label">Period End</label>
+                  <input type="date" class="form-control" name="period_end" id="pe" value="{{ date_to.isoformat() if date_to }}" required>
+                </div>
+                <div class="col-md-6">
+                  <label class="form-label">Gross Salary (work × rate)</label>
+                  <div class="input-group">
+                    <input type="number" class="form-control" name="gross_salary" id="grossSalary" step="0.01" min="0" value="{{ "%.2f"|format(stats.total_salary or 0) }}">
+                    <span class="input-group-text">EGP</span>
+                  </div>
+                </div>
+                <div class="col-md-6">
+                  <label class="form-label">Advances to Deduct</label>
+                  <div class="input-group">
+                    <input type="number" class="form-control" name="advances_deducted" id="advDeduct" step="0.01" min="0" value="{{ "%.2f"|format(stats.outstanding_advances or 0) }}">
+                    <span class="input-group-text">EGP</span>
+                  </div>
+                </div>
+                <div class="col-md-6">
+                  <label class="form-label">Extra Bonus <small class="text-muted">(optional)</small></label>
+                  <div class="input-group">
+                    <input type="number" class="form-control" name="extra_bonus" id="extraBonus" step="0.01" min="0" value="0">
+                    <span class="input-group-text">EGP</span>
+                  </div>
+                </div>
+                <div class="col-md-6">
+                  <label class="form-label">Extra Deductions <small class="text-muted">(optional)</small></label>
+                  <div class="input-group">
+                    <input type="number" class="form-control" name="extra_deductions" id="extraDeduct" step="0.01" min="0" value="0">
+                    <span class="input-group-text">EGP</span>
+                  </div>
+                </div>
+                <div class="col-12">
+                  <div class="alert alert-success mb-0">
+                    <div class="d-flex justify-content-between align-items-center">
+                      <strong>Net Amount to Pay:</strong>
+                      <div class="input-group" style="max-width: 220px;">
+                        <input type="number" class="form-control form-control-lg fw-bold text-end" name="net_paid" id="netPaid" step="0.01" min="0.01" required>
+                        <span class="input-group-text">EGP</span>
+                      </div>
+                    </div>
+                    <small class="text-muted">Gross − Advances − Extra Deductions + Extra Bonus (you can override)</small>
+                  </div>
+                </div>
+                <div class="col-12">
+                  <label class="form-label small text-muted">Notes (optional)</label>
+                  <input type="text" class="form-control" name="notes" placeholder="e.g. final settlement before leaving, end-of-month payroll">
+                </div>
+              </div>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+              <button type="submit" class="btn btn-success"><i class="fas fa-check me-1"></i>Confirm Payment &amp; Record Expense</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+    <script>
+      // Live-recalc Net = Gross - Advances - ExtraDeductions + ExtraBonus
+      (function() {
+        const ids = ['grossSalary','advDeduct','extraBonus','extraDeduct'];
+        const net = document.getElementById('netPaid');
+        function recalc() {
+          const g = parseFloat(document.getElementById('grossSalary').value)||0;
+          const a = parseFloat(document.getElementById('advDeduct').value)||0;
+          const b = parseFloat(document.getElementById('extraBonus').value)||0;
+          const d = parseFloat(document.getElementById('extraDeduct').value)||0;
+          net.value = Math.max(0, g - a + b - d).toFixed(2);
+        }
+        ids.forEach(id => document.getElementById(id).addEventListener('input', recalc));
+        recalc();
+      })();
+    </script>
+    {% endif %}
+
+    <!-- ===== Salary Advances (سلفة) ===== -->
+    <div class="card mb-4" style="border: 1px solid #fde68a; background: #fffbeb;">
+      <div class="card-header bg-transparent border-bottom" style="border-color: #fde68a !important;">
+        <div class="d-flex justify-content-between align-items-center">
+          <h5 class="mb-0"><i class="fas fa-hand-holding-usd me-2 text-warning"></i>Salary Advances <small class="text-muted" dir="rtl" style="font-size:0.65em;">سُلَف</small></h5>
+          <div>
+            <span class="me-3 text-muted small">Outstanding total: <strong class="text-danger">EGP {{ "{:,.0f}".format(stats.outstanding_advances) }}</strong></span>
+            {% if current_user.is_admin() %}
+            <button class="btn btn-sm btn-warning" type="button" data-bs-toggle="modal" data-bs-target="#advanceModal">
+              <i class="fas fa-plus me-1"></i>Record New Advance
+            </button>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+      <div class="card-body p-0">
+        <div class="table-responsive">
+          <table class="table table-sm mb-0">
+            <thead style="background:#fef3c7;">
+              <tr>
+                <th>Date</th>
+                <th class="text-end">Amount</th>
+                <th>Notes</th>
+                <th>Status</th>
+                <th>Recorded By</th>
+                {% if current_user.is_admin() %}<th class="text-end">Actions</th>{% endif %}
+              </tr>
+            </thead>
+            <tbody>
+            {% for a in all_advances %}
+              <tr>
+                <td><small>{{ a.date.strftime('%Y-%m-%d') }}</small></td>
+                <td class="text-end fw-bold text-warning">EGP {{ "{:,.0f}".format(a.amount) }}</td>
+                <td><small>{{ a.notes or '—' }}</small></td>
+                <td>
+                  {% if a.settled %}
+                    <span class="badge bg-success"><i class="fas fa-check me-1"></i>Settled</span>
+                    {% if a.settled_at %}<br><small class="text-muted">{{ a.settled_at.strftime('%Y-%m-%d') }}</small>{% endif %}
+                  {% else %}
+                    <span class="badge bg-warning text-dark">Outstanding</span>
+                  {% endif %}
+                </td>
+                <td><small class="text-muted">{{ a.user.username if a.user else '—' }}</small></td>
+                {% if current_user.is_admin() %}
+                <td class="text-end">
+                  <form method="POST" action="{{ url_for('settle_advance', advance_id=a.id) }}" class="d-inline" onsubmit="return confirm('{% if a.settled %}Mark this advance as outstanding again?{% else %}Mark this advance as settled (deducted from payroll)?{% endif %}');">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                    <button class="btn btn-sm btn-outline-{% if a.settled %}secondary{% else %}success{% endif %}" title="{% if a.settled %}Unsettle{% else %}Mark as settled{% endif %}">
+                      <i class="fas fa-{% if a.settled %}undo{% else %}check{% endif %}"></i>
+                    </button>
+                  </form>
+                  <form method="POST" action="{{ url_for('delete_advance', advance_id=a.id) }}" class="d-inline" onsubmit="return confirm('Delete this advance?');">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                    <button class="btn btn-sm btn-link text-muted" title="Delete"><i class="fas fa-times-circle"></i></button>
+                  </form>
+                </td>
+                {% endif %}
+              </tr>
+            {% else %}
+              <tr><td colspan="{% if current_user.is_admin() %}6{% else %}5{% endif %}" class="text-center text-muted py-4">No advances on record for this worker.</td></tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    {% if current_user.is_admin() %}
+    <!-- Advance Modal -->
+    <div class="modal fade" id="advanceModal" tabindex="-1">
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+          <form method="POST" action="{{ url_for('record_advance', id=worker.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+            <div class="modal-header bg-light">
+              <h5 class="modal-title"><i class="fas fa-hand-holding-usd me-2 text-warning"></i>Record Advance for {{ worker.name }}</h5>
+              <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+              <p class="text-muted small mb-3">Record money paid to the worker before their next payroll. The amount will be auto-deducted from their net salary for the period it falls in.</p>
+              <div class="row g-3">
+                <div class="col-md-6">
+                  <label class="form-label">Amount (EGP)</label>
+                  <div class="input-group input-group-lg">
+                    <input type="number" class="form-control" name="amount" step="0.01" min="0.01" required placeholder="e.g. 500">
+                    <span class="input-group-text">EGP</span>
+                  </div>
+                </div>
+                <div class="col-md-6">
+                  <label class="form-label">Date</label>
+                  <input type="date" class="form-control form-control-lg" name="date" value="" id="advDateInput">
+                </div>
+                <div class="col-12">
+                  <label class="form-label">Notes <small class="text-muted">(optional)</small></label>
+                  <input type="text" class="form-control" name="notes" placeholder="e.g. urgent — kids' school fees">
+                </div>
+              </div>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+              <button type="submit" class="btn btn-warning"><i class="fas fa-save me-1"></i>Save Advance</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+    <script>
+      const _adv = document.getElementById('advDateInput');
+      if (_adv && !_adv.value) _adv.value = new Date().toISOString().split('T')[0];
+    </script>
+    {% endif %}
+
+    <!-- Worker Information -->
+    <div class="row mb-4">
+        <div class="col-md-6">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0"><i class="fas fa-user me-2"></i>Worker Information</h5>
+                </div>
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-6">
+                            <strong>Name:</strong><br>
+                            {{ worker.name }}
+                        </div>
+                        <div class="col-6">
+                            <strong>Position:</strong><br>
+                            {{ worker.position }}
+                        </div>
+                    </div>
+                    <hr>
+                    <div class="row">
+                        <div class="col-6">
+                            <strong>Phone:</strong><br>
+                            {{ worker.phone_number or 'Not provided' }}
+                        </div>
+                        <div class="col-6">
+                            <strong>Hire Date:</strong><br>
+                            {{ worker.hire_date.strftime('%d %b %Y') }}
+                        </div>
+                    </div>
+                    <hr>
+                    <div class="row">
+                        <div class="col-6">
+                            <strong>Daily Salary:</strong><br>
+                            {{ "{:,.0f}".format(worker.daily_salary) }} EGP
+                        </div>
+                        <div class="col-6">
+                            <strong>Overtime Rate:</strong><br>
+                            {{ "{:,.0f}".format(worker.overtime_rate) }} EGP/hour
+                        </div>
+                    </div>
+                    {% if worker.notes %}
+                    <hr>
+                    <strong>Notes:</strong><br>
+                    <p class="text-muted mb-0">{{ worker.notes }}</p>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0"><i class="fas fa-chart-pie me-2"></i>Attendance Summary</h5>
+                </div>
+                <div class="card-body">
+                    {% set total_possible_days = (date_to - date_from).days + 1 %}
+                    {% set attendance_rate = (stats.total_days / total_possible_days * 100) if total_possible_days > 0 else 0 %}
+                    
+                    <div class="mb-3">
+                        <div class="d-flex justify-content-between mb-1">
+                            <span>Attendance Rate</span>
+                            <span>{{ "{:.1f}".format(attendance_rate) }}%</span>
+                        </div>
+                        <div class="progress">
+                            <div class="progress-bar bg-success" style="width: {{ attendance_rate }}%"></div>
+                        </div>
+                    </div>
+                    
+                    <div class="row text-center">
+                        <div class="col-4">
+                            <h4 class="text-success">{{ stats.total_days }}</h4>
+                            <small class="text-muted">Present</small>
+                        </div>
+                        <div class="col-4">
+                            <h4 class="text-danger">{{ total_possible_days - stats.total_days }}</h4>
+                            <small class="text-muted">Absent</small>
+                        </div>
+                        <div class="col-4">
+                            <h4 class="text-primary">{{ total_possible_days }}</h4>
+                            <small class="text-muted">Total Days</small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Detailed Attendance Records -->
+    <div class="row">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <h5 class="mb-0"><i class="fas fa-calendar-alt me-2"></i>Daily Attendance Records</h5>
+                    <span class="badge bg-primary">{{ attendances|length }} Records</span>
+                </div>
+                <div class="card-body">
+                    {% if attendances %}
+                    <div class="table-responsive">
+                        <table class="table table-hover table-sm">
+                            <thead>
+                                <tr>
+                                    <th>Date</th>
+                                    <th>Status</th>
+                                    <th>Selfie</th>
+                                    <th>Check In</th>
+                                    <th>Check Out</th>
+                                    <th>Regular Hrs</th>
+                                    <th>Overtime</th>
+                                    <th>Deductions</th>
+                                    <th>Bonus</th>
+                                    <th>Daily Pay</th>
+                                    <th>Notes</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for attendance in attendances %}
+                                <tr>
+                                    <td>
+                                        <strong>{{ attendance.date.strftime('%d %b') }}</strong>
+                                        <br><small class="text-muted">{{ attendance.date.strftime('%a') }}</small>
+                                    </td>
+                                    <td>
+                                        {% if attendance.present %}
+                                        <span class="badge bg-success">Present</span>
+                                        {% else %}
+                                        <span class="badge bg-danger">Absent</span>
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        {% if attendance.photo %}
+                                          <img src="{{ attendance.photo }}" alt="" style="width:36px;height:36px;object-fit:cover;border-radius:4px;cursor:pointer;" onclick="document.getElementById('lbImg{{ attendance.id }}').src=this.src; new bootstrap.Modal(document.getElementById('lb{{ attendance.id }}')).show();">
+                                          <div class="modal fade" id="lb{{ attendance.id }}" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content"><div class="modal-body p-0"><img id="lbImg{{ attendance.id }}" src="" style="width:100%;display:block;"></div></div></div></div>
+                                        {% else %}
+                                          <span class="text-muted small">—</span>
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        {{ attendance.check_in_time.strftime('%H:%M') if attendance.check_in_time else '-' }}
+                                        {% if attendance.latitude and attendance.longitude %}
+                                          <br><a href="https://www.google.com/maps?q={{ attendance.latitude }},{{ attendance.longitude }}" target="_blank" class="small text-muted"><i class="fas fa-map-marker-alt"></i> map</a>
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        {{ attendance.check_out_time.strftime('%H:%M') if attendance.check_out_time else '-' }}
+                                    </td>
+                                    <td>
+                                        {% if attendance.present %}
+                                        {{ "{:.1f}".format(attendance.calculate_regular_hours()) }}h
+                                        {% else %}
+                                        -
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        {% if attendance.overtime_hours > 0 %}
+                                        <span class="text-warning">{{ "{:.1f}".format(attendance.overtime_hours) }}h</span>
+                                        {% else %}
+                                        -
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        {% if attendance.deductions > 0 %}
+                                        <span class="text-danger">-{{ "{:,.0f}".format(attendance.deductions) }}</span>
+                                        {% if attendance.deduction_reason %}
+                                        <br><small class="text-muted">{{ attendance.deduction_reason[:20] }}{% if attendance.deduction_reason|length > 20 %}...{% endif %}</small>
+                                        {% endif %}
+                                        {% else %}
+                                        -
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        {% if attendance.bonus > 0 %}
+                                        <span class="text-success">+{{ "{:,.0f}".format(attendance.bonus) }}</span>
+                                        {% if attendance.bonus_reason %}
+                                        <br><small class="text-muted">{{ attendance.bonus_reason[:20] }}{% if attendance.bonus_reason|length > 20 %}...{% endif %}</small>
+                                        {% endif %}
+                                        {% else %}
+                                        -
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        <strong class="text-primary">{{ "{:,.0f}".format(attendance.calculate_daily_pay()) }}</strong>
+                                    </td>
+                                    <td>
+                                        {% if attendance.notes %}
+                                        <span class="text-muted" title="{{ attendance.notes }}">
+                                            {{ attendance.notes[:30] }}{% if attendance.notes|length > 30 %}...{% endif %}
+                                        </span>
+                                        {% else %}
+                                        -
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <div class="text-center py-5">
+                        <i class="fas fa-calendar-times fa-3x text-muted mb-3"></i>
+                        <h4 class="text-muted">No Attendance Records</h4>
+                        <p class="text-muted">No attendance records found for the selected period.</p>
+                        <a href="{{ url_for('new_attendance') }}" class="btn btn-primary">
+                            <i class="fas fa-plus me-2"></i>Record Attendance
+                        </a>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+.avatar-circle {
+    width: 60px;
+    height: 60px;
+    background: var(--accent-primary);
+    color: white;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: bold;
+    font-size: 1.5rem;
+}
+</style>
+{% endblock %}

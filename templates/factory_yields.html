@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+{% block title %}Factory Yield Rules - Wholesale Management{% endblock %}
+
+{% block content %}
+<style>
+  .returns-card { border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.04); }
+  .table-soft thead th { background: #f9fafb; color: #374151; font-weight: 600; border-bottom: 2px solid #e5e7eb; }
+  .table-soft tbody td { color: #1f2937; vertical-align: middle; }
+  .step-pill { display: inline-block; padding: 0.3rem 0.85rem; border-radius: 999px; background: #1e40af; color: #fff; font-size: 0.85rem; font-weight: 600; margin-right: 0.5rem; }
+  .step-pill.next { background: #e5e7eb; color: #374151; }
+</style>
+
+<div class="container-fluid mt-4">
+
+  <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-3">
+    <div>
+      <h1 class="h3 fw-bold mb-1">Factory Yield Rules <small class="text-muted ms-2" dir="rtl" style="font-size:0.65em;">قواعد إنتاجية المصنع</small></h1>
+      <div class="mt-1">
+        <span class="step-pill">Step 1 — Define Yields</span>
+        <a href="{{ url_for('factory_calculator') }}" class="step-pill next text-decoration-none">Step 2 — Calculate Cost →</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="alert alert-light border">
+    <strong>What this is:</strong> Set how many pieces of each product type the factory produces per kilo of fabric (the standard yield).
+    <br><strong>Why:</strong> When you calculate a batch in Step 2, the system multiplies <em>kg sent × pieces/kilo</em> to know how many pieces you should have received. If the actual count is lower, you'll get a warning.
+    <br><strong>Example:</strong> "Round neck T-shirt → 2.5 pieces per kilo" means 10 kg of fabric should yield 25 shirts.
+  </div>
+
+  <div class="row g-4">
+    <!-- Add new -->
+    <div class="col-lg-5">
+      <div class="returns-card p-4">
+        <h5 class="mb-3"><i class="fas fa-plus me-2 text-primary"></i>Add New Yield Rule</h5>
+        <form method="POST" action="{{ url_for('factory_yields') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+          <div class="mb-3">
+            <label class="form-label">Product (from your catalog)</label>
+            <select class="form-select" name="product_type_id" id="prodPicker">
+              <option value="">— Pick a product —</option>
+              {% for p in products %}
+                <option value="{{ p.id }}">{{ p.name }} ({{ p.brand_group }})</option>
+              {% endfor %}
+            </select>
+            <small class="text-muted">Don't see your product? <a href="{{ url_for('products') }}">Add it to the catalog first</a>.</small>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Pieces per Kilo</label>
+            <div class="input-group">
+              <input type="number" class="form-control" name="pieces_per_kilo" step="0.01" min="0.01" required placeholder="e.g. 2.5">
+              <span class="input-group-text">pcs/kg</span>
+            </div>
+            <small class="text-muted">How many finished pieces one kilo of fabric should produce.</small>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Notes <small class="text-muted">(optional)</small></label>
+            <textarea class="form-control" name="notes" rows="2" placeholder="e.g. Standard for cotton 180gsm"></textarea>
+          </div>
+          <button type="submit" class="btn btn-primary w-100"><i class="fas fa-save me-1"></i>Add Rule</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Existing rules -->
+    <div class="col-lg-7">
+      <div class="returns-card">
+        <div class="px-3 py-2 border-bottom"><strong>Existing Rules</strong></div>
+        <div class="table-responsive">
+          <table class="table table-soft mb-0">
+            <thead>
+              <tr>
+                <th>Product Name</th>
+                <th class="text-end">Pieces / Kilo</th>
+                <th>Notes</th>
+                <th>Added</th>
+                {% if current_user.is_admin() %}<th class="text-end">Actions</th>{% endif %}
+              </tr>
+            </thead>
+            <tbody>
+            {% for r in rules %}
+              <tr>
+                <td><strong>{{ r.name }}</strong></td>
+                <td class="text-end fw-semibold">{{ "{:.2f}".format(r.pieces_per_kilo) }}</td>
+                <td><small class="text-muted">{{ r.notes or '—' }}</small></td>
+                <td><small class="text-muted">{{ r.created_at.strftime('%Y-%m-%d') if r.created_at else '-' }}</small></td>
+                {% if current_user.is_admin() %}
+                <td class="text-end">
+                  <button class="btn btn-sm btn-outline-secondary"
+                          data-bs-toggle="modal" data-bs-target="#editYield{{ r.id }}"
+                          title="Edit"><i class="fas fa-edit"></i></button>
+                  <form method="POST" action="{{ url_for('delete_factory_yield', rule_id=r.id) }}" class="d-inline" onsubmit="return confirm('Delete this yield rule?');">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                    <button class="btn btn-sm btn-link text-muted" title="Delete"><i class="fas fa-times-circle"></i></button>
+                  </form>
+
+                  <!-- edit modal -->
+                  <div class="modal fade" id="editYield{{ r.id }}" tabindex="-1">
+                    <div class="modal-dialog">
+                      <div class="modal-content">
+                        <form method="POST" action="{{ url_for('edit_factory_yield', rule_id=r.id) }}">
+                          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                          <div class="modal-header">
+                            <h5 class="modal-title">Edit "{{ r.name }}"</h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                          </div>
+                          <div class="modal-body text-start">
+                            <div class="mb-3">
+                              <label class="form-label">Product Name</label>
+                              <input type="text" class="form-control" name="name" value="{{ r.name }}" required>
+                            </div>
+                            <div class="mb-3">
+                              <label class="form-label">Pieces per Kilo</label>
+                              <div class="input-group">
+                                <input type="number" class="form-control" name="pieces_per_kilo" step="0.01" min="0.01" value="{{ r.pieces_per_kilo }}" required>
+                                <span class="input-group-text">pcs/kg</span>
+                              </div>
+                            </div>
+                            <div class="mb-3">
+                              <label class="form-label">Notes</label>
+                              <textarea class="form-control" name="notes" rows="2">{{ r.notes or '' }}</textarea>
+                            </div>
+                          </div>
+                          <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                            <button type="submit" class="btn btn-primary">Save Changes</button>
+                          </div>
+                        </form>
+                      </div>
+                    </div>
+                  </div>
+                </td>
+                {% endif %}
+              </tr>
+            {% else %}
+              <tr><td colspan="{% if current_user.is_admin() %}5{% else %}4{% endif %}" class="text-center text-muted py-4">
+                No yield rules yet. Add one on the left to start.
+              </td></tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {% if rules %}
+      <div class="text-end mt-3">
+        <a href="{{ url_for('factory_calculator') }}" class="btn btn-primary"><i class="fas fa-arrow-right me-1"></i>Continue to Step 2 — Calculate Cost</a>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

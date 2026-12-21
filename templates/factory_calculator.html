@@ -1,0 +1,946 @@
+{% extends "base.html" %}
+{% block title %}Factory Cost Calculator - Wholesale Management{% endblock %}
+
+{% block content %}
+<style>
+  .returns-card { border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.04); }
+  .stat-card { border: 1px solid #e5e7eb; border-radius: 10px; padding: 1rem 1.25rem; background: #fafafa; }
+  .stat-card .stat-label { color: #6b7280; font-size: 0.85rem; margin-bottom: 0.25rem; }
+  .stat-card .stat-value { color: #111827; font-size: 1.4rem; font-weight: 600; line-height: 1; }
+  .stat-card.tone-blue   { background: #eff6ff; border-color: #dbeafe; }
+  .stat-card.tone-amber  { background: #fffbeb; border-color: #fde68a; }
+  .stat-card.tone-slate  { background: #f8fafc; border-color: #e2e8f0; }
+  .stat-card.tone-green  { background: #f0fdf4; border-color: #bbf7d0; }
+  .stat-card.tone-rose   { background: #fff1f2; border-color: #fecdd3; }
+  .table-soft thead th { background: #f9fafb; color: #374151; font-weight: 600; border-bottom: 2px solid #e5e7eb; }
+  .table-soft tbody td { color: #1f2937; vertical-align: middle; }
+  .badge-soft { background: #f3f4f6; color: #374151; border: 1px solid #e5e7eb; font-weight: 500; }
+  .yield-pill { padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.85rem; font-weight: 600; display: inline-block; }
+  .yield-good   { background: #d1fae5; color: #065f46; }
+  .yield-okay   { background: #fef3c7; color: #92400e; }
+  .yield-bad    { background: #fee2e2; color: #991b1b; }
+  .calc-input { font-size: 1.1rem; }
+  .step-pill { display: inline-block; padding: 0.3rem 0.85rem; border-radius: 999px; background: #e5e7eb; color: #374151; font-size: 0.85rem; font-weight: 600; margin-right: 0.5rem; }
+  .step-pill.done { background: #059669; color: #fff; }
+  .step-pill.active { background: #1e40af; color: #fff; }
+  .pending-row { background: #fffbeb; }
+  .partial-row { background: #f0f9ff; }
+  .receipts-sublist {
+    background: #fafafa; padding: 0.6rem 1rem 0.6rem 2rem;
+    border-top: 1px dashed #e5e7eb; font-size: 0.85rem;
+  }
+  .receipts-sublist .receipt-line { display: flex; justify-content: space-between; gap: 1rem; padding: 0.2rem 0; }
+  .progress-mini { height: 6px; border-radius: 3px; }
+  .defect-pill { background: #fee2e2; color: #991b1b; padding: 0.15rem 0.6rem; border-radius: 999px; font-size: 0.8rem; font-weight: 600; }
+  .defect-line { color: #991b1b; }
+  .defect-line .reason-tag { background: #fef3c7; color: #92400e; padding: 0.1rem 0.5rem; border-radius: 4px; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.5px; margin-right: 0.5rem; }
+
+  /* Fabric-roll colour picker */
+  .cdot { display:inline-block; width:15px; height:15px; border-radius:50%;
+          border:1px solid rgba(0,0,0,0.25); vertical-align:middle; margin-right:7px; flex:0 0 auto; }
+  .color-picker { position:relative; }
+  .color-toggle { display:flex; align-items:center; }
+  .color-menu { display:none; border:1px solid #e5e7eb; border-radius:8px; padding:8px;
+                margin-top:4px; background:#fff; }
+  .color-menu.open { display:flex; flex-wrap:wrap; gap:6px; }
+  .color-opt { display:flex; align-items:center; padding:4px 9px; border:1px solid #e5e7eb;
+               border-radius:999px; cursor:pointer; font-size:0.82rem; user-select:none; }
+  .color-opt:hover { background:#f3f4f6; }
+  .color-opt.selected { border-color:#2563eb; background:#eff6ff; font-weight:600; }
+
+  /* Compact color×size matrix */
+  .matrix-wrap { overflow-x: auto; border: 1px solid #e5e7eb; border-radius: 8px; }
+  .matrix-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.9rem; }
+  .matrix-table th, .matrix-table td {
+    padding: 0.4rem 0.5rem; text-align: center; vertical-align: middle;
+    border-bottom: 1px solid #f3f4f6; border-right: 1px solid #f3f4f6;
+  }
+  .matrix-table th:last-child, .matrix-table td:last-child { border-right: 0; }
+  .matrix-table tbody tr:last-child th, .matrix-table tbody tr:last-child td { border-bottom: 1px solid #e5e7eb; }
+  .matrix-table thead th, .matrix-table tfoot td, .matrix-table tfoot th { background: #f9fafb; font-weight: 600; color: #374151; }
+  .matrix-corner { width: 90px; }
+  .matrix-color { background: #fafafa; text-align: left !important; padding-left: 0.75rem !important; font-weight: 600; color: #1f2937; min-width: 90px; }
+  .matrix-size { background: #f9fafb; min-width: 56px; font-weight: 600; color: #6b7280; }
+  .matrix-cell { padding: 0.25rem !important; background: #fff; }
+  .matrix-cell input.cell-qty {
+    width: 100%; min-width: 50px; max-width: 70px;
+    border: 1px solid #e5e7eb; border-radius: 4px;
+    padding: 0.25rem 0.4rem; text-align: center; font-size: 0.9rem;
+    background: #fff;
+  }
+  .matrix-cell input.cell-qty:focus { outline: none; border-color: #3b82f6; box-shadow: 0 0 0 2px rgba(59,130,246,0.15); }
+  .matrix-cell input.cell-qty:not(:placeholder-shown):not([value="0"]) { background: #ecfdf5; border-color: #6ee7b7; font-weight: 600; }
+  .matrix-rowtotal-th { background: #eff6ff !important; color: #1e40af !important; min-width: 56px; }
+  .row-total { background: #eff6ff; font-weight: 700; color: #1e40af; }
+  .col-total { font-weight: 600; color: #6b7280; }
+  .grand-total { background: #1e40af !important; color: #fff !important; font-weight: 700; font-size: 1rem; }
+</style>
+
+<div class="container-fluid mt-4">
+
+  <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-3">
+    <div>
+      <h1 class="h3 fw-bold mb-1">Factory Cost Calculator <small class="text-muted ms-2" dir="rtl" style="font-size:0.65em;">حاسبة تكلفة المصنع</small></h1>
+      <div class="mt-1">
+        <a href="{{ url_for('factory_yields') }}" class="step-pill done text-decoration-none">Step 1 — Define Yields</a>
+        <span class="step-pill active">Step 2 — Track Batches</span>
+      </div>
+    </div>
+    <a href="{{ url_for('factory_yields') }}" class="btn btn-outline-secondary"><i class="fas fa-cog me-1"></i>Manage Yield Rules</a>
+  </div>
+
+  <div class="row g-3 mb-4">
+    <div class="col-md-3 col-sm-6">
+      <div class="stat-card tone-amber"><div class="stat-label">Pending Batches</div><div class="stat-value">{{ pending|length }}</div></div>
+    </div>
+    <div class="col-md-3 col-sm-6">
+      <div class="stat-card tone-slate"><div class="stat-label">Pieces Expected (Pending)</div><div class="stat-value">{{ pending|sum(attribute='expected_pieces') }}</div></div>
+    </div>
+    <div class="col-md-3 col-sm-6">
+      <div class="stat-card tone-green"><div class="stat-label">Completed Batches</div><div class="stat-value">{{ completed|length }}</div></div>
+    </div>
+    <div class="col-md-3 col-sm-6">
+      <div class="stat-card tone-blue"><div class="stat-label">Yield Rules Defined</div><div class="stat-value">{{ yield_rules|length }}</div></div>
+    </div>
+  </div>
+  {% set total_defects = (pending + completed)|sum(attribute='defective_pieces') %}
+  {% if total_defects > 0 %}
+  <div class="row g-3 mb-4">
+    <div class="col-md-3 col-sm-6">
+      <div class="stat-card tone-rose"><div class="stat-label">Defective Pieces (all batches)</div><div class="stat-value">{{ total_defects }}</div></div>
+    </div>
+  </div>
+  {% endif %}
+
+  {% if not yield_rules %}
+  <div class="alert alert-warning">
+    <i class="fas fa-exclamation-triangle me-2"></i>
+    No yield rules defined yet. <a href="{{ url_for('factory_yields') }}" class="alert-link">Go to Step 1</a> first.
+  </div>
+  {% endif %}
+
+  <!-- ========= SEND BATCH BUTTON (opens popup) ========= -->
+  <div class="d-flex justify-content-end mb-4">
+    {% if current_user.can_add() %}
+    <button type="button" class="btn btn-primary btn-lg" data-bs-toggle="modal" data-bs-target="#sendBatchModal">
+      <i class="fas fa-paper-plane me-2"></i>Send New Batch to Factory
+    </button>
+    {% endif %}
+  </div>
+
+  <!-- Send Batch Modal -->
+  <div class="modal fade" id="sendBatchModal" tabindex="-1">
+    <div class="modal-dialog modal-xl modal-dialog-centered">
+      <div class="modal-content">
+        <form method="POST" action="{{ url_for('factory_calculator') }}" id="sendBatchForm">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+          <div class="modal-header bg-light">
+            <h5 class="modal-title"><i class="fas fa-paper-plane me-2 text-primary"></i>Send New Batch to Factory</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body" style="max-height:60vh; overflow-y:auto;">
+
+            <!-- Step 1: batch name + brand -->
+            <div class="row g-3 mb-4">
+              <div class="col-md-7">
+                <label class="form-label fw-semibold">Batch Name <span class="text-danger">*</span></label>
+                <input type="text" class="form-control form-control-lg" name="label" id="f_label" required
+                       placeholder="e.g. Batch #20021">
+              </div>
+              <div class="col-md-5">
+                <label class="form-label fw-semibold">Brand</label>
+                <select class="form-select form-select-lg" name="brand">
+                  <option value="">— None —</option>
+                  <option value="URBRAND">URBRAND</option>
+                  <option value="SURVACCI">SURVACCI</option>
+                  <option value="AZIZ">AZIZ</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- Step 2: fabric rolls -->
+            <label class="form-label fw-semibold mb-1">
+              Fabric Rolls Sent <small class="text-muted" dir="rtl">— توب قماش</small>
+            </label>
+            <p class="text-muted small mb-3">
+              For each fabric roll: choose the product, its colour, how many rolls you sent and their weight.
+              <strong>Expected pieces are calculated automatically</strong> from the weight using each product's
+              pieces-per-kilo rate (<a href="{{ url_for('factory_yields') }}" target="_blank">Manage Yield Rules</a>).
+              One batch can carry rolls for several products.
+            </p>
+
+            <div id="rollList"></div>
+            <button type="button" class="btn btn-outline-primary mb-3 mt-2" id="addRollBtn">
+              <i class="fas fa-plus me-1"></i>Add fabric roll
+            </button>
+
+            <!-- Live total overview (auto-calculated) -->
+            <div class="card border-primary mb-3">
+              <div class="card-header bg-primary text-white py-2"><strong><i class="fas fa-list-check me-2"></i>Batch Overview <small>— calculated automatically</small></strong></div>
+              <div class="card-body py-3">
+                <div class="row text-center">
+                  <div class="col"><div class="text-muted small">Products</div><div class="fs-4 fw-bold" id="ovProducts">0</div></div>
+                  <div class="col"><div class="text-muted small">Fabric rolls</div><div class="fs-4 fw-bold" id="ovRolls">0</div></div>
+                  <div class="col"><div class="text-muted small">Total weight</div><div class="fs-4 fw-bold"><span id="ovWeight">0.000</span> <small>kg</small></div></div>
+                  <div class="col"><div class="text-muted small">Total expected pieces</div><div class="fs-3 fw-bold text-primary" id="ovExpected">0</div></div>
+                </div>
+                <div id="ovByProduct" class="mt-2"></div>
+              </div>
+            </div>
+
+            <div>
+              <label class="form-label">Notes <small class="text-muted">(optional)</small></label>
+              <input type="text" class="form-control" name="notes" placeholder="anything to remember about this batch">
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+            <button type="submit" class="btn btn-primary"><i class="fas fa-paper-plane me-1"></i>Record as Pending</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========= PENDING / PARTIAL BATCHES ========= -->
+  <div class="returns-card mb-4">
+    <div class="px-3 py-2 border-bottom d-flex justify-content-between align-items-center">
+      <strong class="text-dark"><i class="fas fa-hourglass-half text-warning me-2"></i>Pending &amp; Partial Batches <small class="text-muted">— still waiting for full delivery</small></strong>
+      <span class="text-muted small">{{ pending|length }} batches</span>
+    </div>
+    <div class="table-responsive">
+      <table class="table table-soft mb-0">
+        <thead>
+          <tr>
+            <th>Sent</th>
+            <th>Label</th>
+            <th>Product</th>
+            <th>Brand</th>
+            <th class="text-end">Kg</th>
+            <th class="text-end">Expected</th>
+            <th>Progress</th>
+            <th class="text-end" style="min-width:160px;">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+        {% for c in pending %}
+          {% set received_so_far = c.actual_pieces or 0 %}
+          {% set remaining = c.expected_pieces - received_so_far %}
+          {% set pct = (received_so_far / c.expected_pieces * 100) if c.expected_pieces else 0 %}
+          <tr class="{% if c.status == 'partial' %}partial-row{% else %}pending-row{% endif %}">
+            <td><small>{{ c.created_at.strftime('%Y-%m-%d') if c.created_at else '-' }}</small></td>
+            <td>{{ c.label or '—' }}
+              {% if c.status == 'partial' %}<br><span class="badge bg-info">Partial</span>{% else %}<br><span class="badge bg-warning text-dark">Pending</span>{% endif %}
+              {% if c.fabric_rolls %}
+              <div class="mt-1 small">
+                <span class="text-muted" dir="rtl">توب قماش:</span>
+                {% for product, rolls in c.fabric_rolls_by_product.items() %}
+                  <div class="mt-1">
+                    <span class="badge bg-secondary">{{ product }}</span>
+                    {% for fr in rolls %}
+                      <span class="badge bg-light text-dark border d-inline-flex align-items-center">
+                        <span class="cdot" style="background:{{ fr.color_hex }};width:11px;height:11px;margin-right:5px;"></span>
+                        {{ fr.quantity }} roll{{ '' if fr.quantity == 1 else 's' }} {{ fr.color }}
+                        {% if fr.weight_kg %}· {{ fr.weight_display }}{% endif %}
+                        {% if fr.expected_pieces %}· exp {{ fr.expected_pieces }}{% endif %}
+                      </span>
+                    {% endfor %}
+                  </div>
+                {% endfor %}
+              </div>
+              {% endif %}
+            </td>
+            <td>
+              {% if c.yield_rule %}<small>{{ c.yield_rule.name }}<br><span class="text-muted">{{ "%.2f"|format(c.pieces_per_kilo_used or 0) }} pcs/kg</span></small>{% else %}<span class="text-muted">—</span>{% endif %}
+            </td>
+            <td>{% if c.brand %}<span class="badge {% if c.brand == 'URBRAND' %}bg-primary{% elif c.brand == 'SURVACCI' %}bg-info{% else %}bg-warning text-dark{% endif %}">{{ c.brand }}</span>{% else %}—{% endif %}</td>
+            <td class="text-end">{{ "{:,.1f}".format(c.kilograms_sent) }}</td>
+            <td class="text-end fw-semibold">{{ c.expected_pieces }}</td>
+            <td>
+              <div class="d-flex justify-content-between small mb-1">
+                <span><strong>{{ received_so_far }}</strong> / {{ c.expected_pieces }} received</span>
+                <span class="text-muted">{{ remaining }} left</span>
+              </div>
+              <div class="progress progress-mini">
+                <div class="progress-bar {% if pct >= 100 %}bg-success{% elif pct > 0 %}bg-info{% else %}bg-secondary{% endif %}" style="width:{{ pct if pct <= 100 else 100 }}%"></div>
+              </div>
+            </td>
+            <td class="text-end">
+              <button class="btn btn-sm btn-success" type="button" data-bs-toggle="modal" data-bs-target="#receiveModal{{ c.id }}">
+                <i class="fas fa-plus me-1"></i>Log Receipt
+              </button>
+              {% if received_so_far > 0 %}
+              <button class="btn btn-sm btn-outline-danger" type="button" data-bs-toggle="modal" data-bs-target="#defectModal{{ c.id }}">
+                <i class="fas fa-exclamation-triangle me-1"></i>Defect
+              </button>
+              {% endif %}
+              {% if c.status == 'partial' %}
+              <form method="POST" action="{{ url_for('close_factory_batch', calc_id=c.id) }}" class="d-inline" onsubmit="return confirm('Close this batch at {{ received_so_far }}/{{ c.expected_pieces }} pieces? You will not be able to add more receipts.');">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                <button class="btn btn-sm btn-outline-secondary" title="Close as final"><i class="fas fa-flag-checkered me-1"></i>Close</button>
+              </form>
+              {% endif %}
+              {% if current_user.is_admin() %}
+              <form method="POST" action="{{ url_for('delete_factory_calculation', calc_id=c.id) }}" class="d-inline"
+                    onsubmit="return confirm('Delete batch &quot;{{ c.label or c.id }}&quot;? This removes the batch and all its receipts, defects and fabric rolls.');">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                <button class="btn btn-sm btn-outline-danger" title="Delete batch"><i class="fas fa-trash"></i></button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+
+          {% if c.receipts or c.defects %}
+          <tr class="{% if c.status == 'partial' %}partial-row{% else %}pending-row{% endif %}"><td colspan="8" class="p-0">
+            <div class="receipts-sublist">
+              {% if c.receipts %}
+              <div class="text-muted mb-1"><i class="fas fa-list me-1"></i>Receipts so far:</div>
+              {% for r in c.receipts|sort(attribute='received_at') %}
+              <div class="receipt-line">
+                <span><i class="fas fa-circle fa-xs text-info me-2"></i>{{ r.received_at.strftime('%Y-%m-%d %H:%M') if r.received_at else '-' }}</span>
+                <span><strong>{{ r.pieces }}</strong> pieces</span>
+                {% if current_user.is_admin() %}<span><strong>EGP {{ "{:,.0f}".format(r.cost) }}</strong></span>{% endif %}
+                <span class="text-muted">{{ r.notes or '' }}</span>
+                {% if current_user.is_admin() %}
+                <form method="POST" action="{{ url_for('delete_factory_receipt', receipt_id=r.id) }}" onsubmit="return confirm('Delete this receipt entry?');" class="d-inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                  <button class="btn btn-sm btn-link text-muted p-0" title="Delete"><i class="fas fa-times-circle"></i></button>
+                </form>
+                {% endif %}
+              </div>
+              {% endfor %}
+              {% endif %}
+
+              {% if c.defects %}
+              <div class="text-muted mb-1 mt-2"><i class="fas fa-exclamation-triangle me-1 text-danger"></i>Defects logged:</div>
+              {% for d in c.defects|sort(attribute='recorded_at') %}
+              <div class="receipt-line defect-line">
+                <span><i class="fas fa-circle fa-xs me-2"></i>{{ d.recorded_at.strftime('%Y-%m-%d %H:%M') if d.recorded_at else '-' }}</span>
+                <span><strong>{{ d.pieces }}</strong> pieces damaged</span>
+                <span><span class="reason-tag">{{ {'factory':'Factory error','fabric':'Fabric defect','other':'Other'}[d.reason] }}</span></span>
+                <span class="text-muted">{{ d.notes or '' }}</span>
+                {% if current_user.is_admin() %}
+                <form method="POST" action="{{ url_for('delete_factory_defect', defect_id=d.id) }}" onsubmit="return confirm('Delete this defect record?');" class="d-inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                  <button class="btn btn-sm btn-link text-muted p-0" title="Delete"><i class="fas fa-times-circle"></i></button>
+                </form>
+                {% endif %}
+              </div>
+              {% endfor %}
+              <div class="receipt-line text-muted mt-1"><small><strong>Total defective:</strong> {{ c.defective_pieces }} pieces · Good pieces: <strong>{{ c.good_pieces }}</strong></small></div>
+              {% endif %}
+            </div>
+          </td></tr>
+          {% endif %}
+
+        {% else %}
+          <tr><td colspan="8" class="text-center text-muted py-4">No pending batches. Use the form above to send a batch.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ========= COMPLETED BATCHES ========= -->
+  <div class="returns-card mb-4">
+    <div class="px-3 py-2 border-bottom d-flex justify-content-between align-items-center">
+      <strong class="text-dark"><i class="fas fa-check-circle text-success me-2"></i>Completed Batches</strong>
+      <span class="text-muted small">last 50</span>
+    </div>
+    <div class="table-responsive">
+      <table class="table table-soft mb-0">
+        <thead>
+          <tr>
+            <th>Received</th>
+            <th>Label</th>
+            <th>Product</th>
+            <th>Brand</th>
+            <th class="text-end">Kg</th>
+            <th class="text-end">Expected</th>
+            <th class="text-end">Actual</th>
+            <th class="text-end">Defects</th>
+            <th class="text-end">Good</th>
+            {% if current_user.is_admin() %}<th class="text-end">Total Cost</th>{% endif %}
+            {% if current_user.is_admin() %}<th class="text-end">Cost / good pc</th>{% endif %}
+            {% if current_user.is_admin() %}<th class="text-end">Defect Loss</th>{% endif %}
+            <th>Action</th>
+            {% if current_user.is_admin() %}<th></th>{% endif %}
+          </tr>
+        </thead>
+        <tbody>
+        {% for c in completed %}
+          <tr>
+            <td><small>{{ c.received_at.strftime('%Y-%m-%d') if c.received_at else (c.created_at.strftime('%Y-%m-%d') if c.created_at else '-') }}</small></td>
+            <td>{{ c.label or '—' }}
+              {% if c.fabric_rolls %}
+              <div class="mt-1 small">
+                {% for product, rolls in c.fabric_rolls_by_product.items() %}
+                  <div class="mt-1">
+                    <span class="badge bg-secondary">{{ product }}</span>
+                    {% for fr in rolls %}
+                      <span class="badge bg-light text-dark border d-inline-flex align-items-center">
+                        <span class="cdot" style="background:{{ fr.color_hex }};width:11px;height:11px;margin-right:5px;"></span>
+                        {{ fr.quantity }} roll{{ '' if fr.quantity == 1 else 's' }} {{ fr.color }}
+                        {% if fr.weight_kg %}· {{ fr.weight_display }}{% endif %}
+                        {% if fr.expected_pieces %}· exp {{ fr.expected_pieces }}{% endif %}
+                      </span>
+                    {% endfor %}
+                  </div>
+                {% endfor %}
+              </div>
+              {% endif %}
+            </td>
+            <td>{% if c.yield_rule %}<small>{{ c.yield_rule.name }}<br><span class="text-muted">{{ "%.2f"|format(c.pieces_per_kilo_used or 0) }} pcs/kg</span></small>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+            <td>{% if c.brand %}<span class="badge {% if c.brand == 'URBRAND' %}bg-primary{% elif c.brand == 'SURVACCI' %}bg-info{% else %}bg-warning text-dark{% endif %}">{{ c.brand }}</span>{% else %}—{% endif %}</td>
+            <td class="text-end">{{ "{:,.1f}".format(c.kilograms_sent) }}</td>
+            <td class="text-end">{{ c.expected_pieces }}</td>
+            <td class="text-end {% if c.actual_pieces is not none and c.actual_pieces < c.expected_pieces %}text-danger fw-bold{% endif %}">{{ c.actual_pieces if c.actual_pieces is not none else '-' }}</td>
+            <td class="text-end">
+              {% if c.defective_pieces > 0 %}<span class="defect-pill">{{ c.defective_pieces }}</span>{% else %}<span class="text-muted">—</span>{% endif %}
+            </td>
+            <td class="text-end fw-semibold text-success">{{ c.good_pieces }}</td>
+            {% if current_user.is_admin() %}<td class="text-end">{{ "{:,.0f}".format(c.total_cost or 0) }}</td>{% endif %}
+            {% if current_user.is_admin() %}<td class="text-end fw-semibold">{{ "{:,.2f}".format(c.cost_per_good_piece) }}</td>{% endif %}
+            {% if current_user.is_admin() %}<td class="text-end {% if c.defect_loss_value > 0 %}text-danger{% else %}text-muted{% endif %}">{{ "{:,.2f}".format(c.defect_loss_value) }}</td>{% endif %}
+            <td>
+              <button class="btn btn-sm btn-outline-danger" type="button" data-bs-toggle="modal" data-bs-target="#defectModal{{ c.id }}" title="Report defect">
+                <i class="fas fa-exclamation-triangle"></i>
+              </button>
+            </td>
+            {% if current_user.is_admin() %}
+            <td class="text-end">
+              <form method="POST" action="{{ url_for('reopen_factory_batch', calc_id=c.id) }}" class="d-inline" onsubmit="return confirm('Reopen this batch and clear actual/cost?');">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                <button class="btn btn-sm btn-link text-muted" title="Reopen as pending"><i class="fas fa-undo"></i></button>
+              </form>
+              <form method="POST" action="{{ url_for('delete_factory_calculation', calc_id=c.id) }}" onsubmit="return confirm('Delete this batch?');" class="d-inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                <button class="btn btn-sm btn-link text-muted" title="Delete"><i class="fas fa-times-circle"></i></button>
+              </form>
+            </td>
+            {% endif %}
+          </tr>
+        {% else %}
+          <tr><td colspan="{% if current_user.is_admin() %}14{% else %}10{% endif %}" class="text-center text-muted py-4">No completed batches yet.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ===== Global Receive Modals (rendered for every pending batch) ===== -->
+  {% for c in pending %}
+    {% set received_so_far = c.actual_pieces or 0 %}
+    {% set remaining = c.expected_pieces - received_so_far %}
+    <div class="modal fade" id="receiveModal{{ c.id }}" tabindex="-1">
+      <div class="modal-dialog modal-xl modal-dialog-scrollable modal-dialog-centered">
+        <div class="modal-content">
+          <form method="POST" action="{{ url_for('receive_factory_batch', calc_id=c.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+            <div class="modal-header bg-light py-2">
+              <h5 class="modal-title mb-0"><i class="fas fa-truck-loading me-2 text-success"></i>Log Receipt
+                {% if c.status == 'partial' %}<small class="text-muted ms-2">(adding to existing)</small>{% endif %}
+              </h5>
+              <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+              <!-- Compact context strip -->
+              <div class="d-flex flex-wrap gap-3 small mb-3 px-1 py-2 bg-light rounded">
+                <div><span class="text-muted">Batch:</span> <strong>{{ c.label or 'Untitled' }}</strong>{% if c.brand %} <span class="badge bg-secondary">{{ c.brand }}</span>{% endif %}</div>
+                <div><span class="text-muted">Sent:</span> <strong>{{ "{:,.1f}".format(c.kilograms_sent) }} kg</strong>{% if c.yield_rule %} → {{ "%.2f"|format(c.pieces_per_kilo_used or 0) }} pcs/kg{% endif %}</div>
+                <div><span class="text-muted">Progress:</span> <strong>{{ received_so_far }}</strong>/{{ c.expected_pieces }} <span class="text-warning">({{ remaining }} left)</span></div>
+              </div>
+
+              {% set rp = c.receive_products %}
+              {% set catalog_products = rp | selectattr('is_catalog') | list %}
+              {% set matrix_products = [] %}
+              {% set no_matrix_products = [] %}
+              {% for p in rp %}
+                {% if p.is_catalog and p.colors and p.sizes %}{% set _ = matrix_products.append(p) %}
+                {% else %}{% set _ = no_matrix_products.append(p) %}{% endif %}
+              {% endfor %}
+
+              {% if matrix_products %}
+                <label class="form-label fw-semibold mb-1">Quantities per Product · Color × Size</label>
+                <p class="text-muted small mb-2">Each product's pieces are added straight to its storage when you save.</p>
+                {% for prod in matrix_products %}
+                  {% if matrix_products|length > 1 %}
+                    <div class="fw-semibold text-primary mb-1 mt-2"><i class="fas fa-box me-1"></i>{{ prod.name }}</div>
+                  {% endif %}
+                  <div class="matrix-wrap mb-3">
+                    <table class="matrix-table">
+                      <thead>
+                        <tr>
+                          <th class="matrix-corner"></th>
+                          {% for s in prod.sizes %}<th class="matrix-size">{{ s }}</th>{% endfor %}
+                          <th class="matrix-rowtotal-th">Total</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                      {% for color in prod.colors %}
+                        <tr>
+                          <th class="matrix-color">{{ color }}</th>
+                          {% for s in prod.sizes %}
+                          <td class="matrix-cell">
+                            <input type="number" class="cell-qty"
+                                   name="cell_qty[{{ prod.pid }}][{{ color }}][{{ s }}]" min="0" placeholder="0"
+                                   data-batch="{{ c.id }}"
+                                   data-already="{{ received_so_far }}"
+                                   data-total-expected="{{ c.expected_pieces }}">
+                          </td>
+                          {% endfor %}
+                          <td class="row-total" data-batch="{{ c.id }}">0</td>
+                        </tr>
+                      {% endfor %}
+                      </tbody>
+                      <tfoot>
+                        <tr>
+                          <th class="matrix-color text-end">Total</th>
+                          {% for s in prod.sizes %}<td class="col-total" data-batch="{{ c.id }}" data-col="{{ loop.index0 }}">0</td>{% endfor %}
+                          <td class="grand-total" data-batch="{{ c.id }}">0</td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                {% endfor %}
+                {% if no_matrix_products %}
+                  <div class="alert alert-warning small py-2">
+                    <i class="fas fa-info-circle me-1"></i>
+                    These products have no color/size catalog
+                    ({% for p in no_matrix_products %}{{ p.name }}{{ ", " if not loop.last }}{% endfor %}),
+                    so their pieces are not posted to storage. Add colors &amp; sizes to those products on the Products page to enable automatic storage.
+                  </div>
+                {% endif %}
+              {% else %}
+                <div class="mb-3">
+                  <label class="form-label">Pieces Received This Trip</label>
+                  <input type="number" class="form-control calc-input recv-actual"
+                         name="actual_pieces" min="1" step="1" required
+                         data-expected="{{ remaining }}"
+                         data-total-expected="{{ c.expected_pieces }}"
+                         data-already="{{ received_so_far }}"
+                         data-batch="{{ c.id }}"
+                         placeholder="e.g. 250">
+                  <small class="text-muted">No color/size catalog for this batch's product(s) — enter total pieces. Add colors &amp; sizes to the product on the Products page to post directly to storage.</small>
+                </div>
+              {% endif %}
+
+              <div class="row g-3">
+                {% if current_user.is_admin() %}
+                <div class="col-md-6">
+                  <label class="form-label small text-muted">Cost Paid This Trip (EGP)</label>
+                  <div class="input-group">
+                    <input type="number" class="form-control" name="total_cost" step="0.01" min="0" required placeholder="0.00">
+                    <span class="input-group-text">EGP</span>
+                  </div>
+                </div>
+                {% endif %}
+                <div class="col-md-6">
+                  <label class="form-label small text-muted">Notes (optional)</label>
+                  <input type="text" class="form-control" name="notes" placeholder="e.g. first shipment, rest tomorrow">
+                </div>
+              </div>
+              <div id="warning_{{ c.id }}" class="alert mt-3" style="display:none;"></div>
+            </div>
+            <div class="modal-footer py-2">
+              <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+              <button type="submit" class="btn btn-success"><i class="fas fa-save me-1"></i>Save Receipt</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  {% endfor %}
+
+  <!-- ===== Global Defect Modals (rendered for every batch) ===== -->
+  {% for c in (pending + completed) %}
+    {% set received = c.actual_pieces or 0 %}
+    {% set already_defective = c.defective_pieces %}
+    {% set max_more = received - already_defective %}
+    <div class="modal fade" id="defectModal{{ c.id }}" tabindex="-1">
+      <div class="modal-dialog">
+        <div class="modal-content">
+          <form method="POST" action="{{ url_for('log_factory_defect', calc_id=c.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+            <div class="modal-header">
+              <h5 class="modal-title"><i class="fas fa-exclamation-triangle me-2 text-danger"></i>Report Defective Pieces</h5>
+              <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+              <div class="alert alert-light border">
+                <strong>{{ c.label or 'Untitled batch' }}</strong>{% if c.brand %} · <span class="badge bg-secondary">{{ c.brand }}</span>{% endif %}<br>
+                Received: <strong>{{ received }}</strong> pieces ·
+                Already flagged defective: <strong>{{ already_defective }}</strong> ·
+                Currently good: <strong class="text-success">{{ c.good_pieces }}</strong>
+              </div>
+              <p class="text-muted small">Defective pieces are subtracted from your good output. Cost-per-piece is recalculated using only good pieces.</p>
+              <div class="mb-3">
+                <label class="form-label">Number of Defective Pieces</label>
+                <input type="number" class="form-control calc-input" name="pieces" min="1" max="{{ max_more }}" step="1" required placeholder="e.g. 5">
+                <small class="text-muted">Max {{ max_more }} (received minus already flagged)</small>
+              </div>
+              <div class="mb-3">
+                <label class="form-label">Reason</label>
+                <select class="form-select" name="reason" required>
+                  <option value="">— Select reason —</option>
+                  <option value="factory">Factory error (bad printing, sewing, etc.)</option>
+                  <option value="fabric">Fabric defect (holes, stains, raw material problem)</option>
+                  <option value="other">Other</option>
+                </select>
+              </div>
+              <div class="mb-3">
+                <label class="form-label">Notes <small class="text-muted">(optional)</small></label>
+                <input type="text" class="form-control" name="notes" placeholder="e.g. printing misaligned on chest">
+              </div>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+              <button type="submit" class="btn btn-danger"><i class="fas fa-save me-1"></i>Save Defect</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  {% endfor %}
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// ===== Fabric rolls (توب قماش): dynamic add/remove rows + live overview =====
+const FABRIC_COLORS = [
+  { name: 'Black',      hex: '#1a1a1a' },
+  { name: 'White',      hex: '#ffffff' },
+  { name: 'Off White',  hex: '#f4f1ea' },
+  { name: 'Cream',      hex: '#fff4d6' },
+  { name: 'Beige',      hex: '#e3d5b8' },
+  { name: 'Grey',       hex: '#9aa0a6' },
+  { name: 'Dark Grey',  hex: '#4b4f54' },
+  { name: 'Navy',       hex: '#1f2a52' },
+  { name: 'Royal Blue', hex: '#1565c0' },
+  { name: 'Light Blue', hex: '#7ec8e3' },
+  { name: 'Petrol',     hex: '#1b6b73' },
+  { name: 'Teal',       hex: '#00897b' },
+  { name: 'Green',      hex: '#2e7d32' },
+  { name: 'Olive',      hex: '#808000' },
+  { name: 'Mustard',    hex: '#d3a625' },
+  { name: 'Yellow',     hex: '#f4c20d' },
+  { name: 'Orange',     hex: '#e8650e' },
+  { name: 'Red',        hex: '#d32f2f' },
+  { name: 'Burgundy',   hex: '#7b1730' },
+  { name: 'Maroon',     hex: '#4a0e1f' },
+  { name: 'Pink',       hex: '#e8669e' },
+  { name: 'Baby Pink',  hex: '#f4c2c2' },
+  { name: 'Purple',     hex: '#6a1b9a' },
+  { name: 'Lilac',      hex: '#c8a2c8' },
+  { name: 'Brown',      hex: '#6b4423' },
+  { name: 'Khaki',      hex: '#bdb76b' },
+];
+// Yield rules: each product's pieces-per-kilo (from the Manage Yield Rules page)
+const FABRIC_YIELD_RULES = [
+  {% for r in yield_rules %}{ name: {{ r.name|tojson }}, ppk: {{ r.pieces_per_kilo }} },
+  {% endfor %}
+];
+let rollSeq = 0;
+
+function colorMenuHtml() {
+  return FABRIC_COLORS.map(c =>
+    `<div class="color-opt" data-color="${c.name}" data-hex="${c.hex}">
+       <span class="cdot" style="background:${c.hex}"></span>${c.name}
+     </div>`).join('');
+}
+
+function rollRowHtml() {
+  rollSeq++;
+  const productOpts = FABRIC_YIELD_RULES.map(r =>
+    `<option value="${r.name}" data-ppk="${r.ppk}">${r.name} — ${r.ppk}/kg</option>`).join('');
+  return `
+  <div class="roll-row border rounded p-3 mb-2 bg-white">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+      <span class="badge bg-secondary">Fabric roll #${rollSeq}</span>
+      <button type="button" class="btn btn-sm btn-outline-danger remove-roll"><i class="fas fa-times me-1"></i>Remove</button>
+    </div>
+    <div class="row g-2">
+      <div class="col-md-4">
+        <label class="form-label small mb-1">Product</label>
+        <select class="form-select roll-product-select" name="roll_product[]">
+          <option value="" data-ppk="">— Choose product —</option>
+          ${productOpts}
+          <option value="__new__" data-ppk="">➕ Other / new product…</option>
+        </select>
+        <input type="text" class="form-control mt-1 roll-product-new d-none" name="roll_product_new[]" placeholder="Type the new product name">
+      </div>
+      <div class="col-md-3">
+        <label class="form-label small mb-1">Colour</label>
+        <div class="color-picker">
+          <input type="hidden" name="roll_color[]" class="roll-color">
+          <button type="button" class="form-select text-start color-toggle">
+            <span class="cdot" style="background:transparent;border-style:dashed;"></span>
+            <span class="cname text-muted">Choose colour</span>
+          </button>
+          <div class="color-menu">${colorMenuHtml()}</div>
+        </div>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small mb-1">Fabric rolls</label>
+        <input type="number" class="form-control roll-qty" name="roll_qty[]" min="0" step="1" placeholder="e.g. 2">
+      </div>
+      <div class="col-md-3">
+        <label class="form-label small mb-1">Roll weight</label>
+        <div class="input-group">
+          <input type="number" class="form-control roll-kg" name="roll_kg[]" min="0" step="1" placeholder="kg">
+          <span class="input-group-text">kg</span>
+          <input type="number" class="form-control roll-g" name="roll_grams[]" min="0" max="999" step="1" placeholder="g">
+          <span class="input-group-text">g</span>
+        </div>
+      </div>
+      <div class="col-md-4">
+        <label class="form-label small mb-1">Expected pieces <small class="rate-hint text-success"></small></label>
+        <input type="number" class="form-control roll-expected" name="roll_expected[]" min="0" step="1" placeholder="auto from weight">
+      </div>
+    </div>
+  </div>`;
+}
+
+const rollList = document.getElementById('rollList');
+
+function rowProductName(r) {
+  const sel = r.querySelector('.roll-product-select');
+  if (sel.value === '__new__') {
+    return (r.querySelector('.roll-product-new').value || '').trim();
+  }
+  return (sel.value || '').trim();
+}
+
+function rowPPK(r) {
+  // pieces-per-kilo for the selected product (from its yield rule), else 0
+  const sel = r.querySelector('.roll-product-select');
+  const opt = sel.options[sel.selectedIndex];
+  return opt ? (parseFloat(opt.dataset.ppk) || 0) : 0;
+}
+
+function recomputeOverview() {
+  const rows = rollList.querySelectorAll('.roll-row');
+  const byProduct = {};                       // name -> {rolls, weight, expected}
+  let rolls = 0, weight = 0, expected = 0;
+  rows.forEach(r => {
+    const name = rowProductName(r) || '(unnamed product)';
+    const q   = parseInt(r.querySelector('.roll-qty').value) || 0;
+    const kg  = parseInt(r.querySelector('.roll-kg').value) || 0;
+    const g   = parseInt(r.querySelector('.roll-g').value) || 0;
+    const w   = kg + g / 1000;
+
+    // Expected pieces: auto-calculated from weight × pieces-per-kilo when the
+    // product has a yield rule; otherwise the user types it manually.
+    const ppk     = rowPPK(r);
+    const expInput = r.querySelector('.roll-expected');
+    const hint     = r.querySelector('.rate-hint');
+    let exp;
+    if (ppk > 0) {
+      exp = Math.round(w * ppk);
+      expInput.value = exp;
+      expInput.readOnly = true;
+      expInput.classList.add('bg-light');
+      hint.textContent = w > 0 ? `= ${w.toFixed(3)} kg × ${ppk}` : `(${ppk} per kg)`;
+    } else {
+      expInput.readOnly = false;
+      expInput.classList.remove('bg-light');
+      hint.textContent = '';
+      exp = parseInt(expInput.value) || 0;
+    }
+
+    rolls += q; weight += w; expected += exp;
+    if (!byProduct[name]) byProduct[name] = { rolls: 0, weight: 0, expected: 0 };
+    byProduct[name].rolls    += q;
+    byProduct[name].weight   += w;
+    byProduct[name].expected += exp;
+  });
+  document.getElementById('ovProducts').textContent = Object.keys(byProduct).length;
+  document.getElementById('ovRolls').textContent    = rolls;
+  document.getElementById('ovWeight').textContent   = weight.toFixed(3);
+  document.getElementById('ovExpected').textContent = expected;
+
+  // Per-product breakdown
+  const lines = Object.keys(byProduct).map(name => {
+    const v = byProduct[name];
+    return `<div class="d-flex justify-content-between border-top py-1 small">
+      <span class="fw-semibold">${name}</span>
+      <span class="text-muted">${v.rolls} roll(s) · ${v.weight.toFixed(2)} kg ·
+        <span class="text-primary fw-bold">${v.expected} pcs expected</span></span>
+    </div>`;
+  }).join('');
+  document.getElementById('ovByProduct').innerHTML = lines;
+}
+
+function addRollRow() {
+  rollList.insertAdjacentHTML('beforeend', rollRowHtml());
+  recomputeOverview();
+}
+document.getElementById('addRollBtn').addEventListener('click', addRollRow);
+rollList.addEventListener('click', e => {
+  // Remove a roll
+  const rm = e.target.closest('.remove-roll');
+  if (rm) { rm.closest('.roll-row').remove(); recomputeOverview(); return; }
+
+  // Toggle the colour menu open/closed
+  const toggle = e.target.closest('.color-toggle');
+  if (toggle) {
+    const menu = toggle.parentElement.querySelector('.color-menu');
+    const wasOpen = menu.classList.contains('open');
+    document.querySelectorAll('.color-menu.open').forEach(m => m.classList.remove('open'));
+    if (!wasOpen) menu.classList.add('open');
+    return;
+  }
+
+  // Pick a colour
+  const opt = e.target.closest('.color-opt');
+  if (opt) {
+    const picker = opt.closest('.color-picker');
+    picker.querySelector('.roll-color').value = opt.dataset.color;
+    const dot = picker.querySelector('.color-toggle .cdot');
+    dot.style.background = opt.dataset.hex;
+    dot.style.borderStyle = 'solid';
+    const name = picker.querySelector('.color-toggle .cname');
+    name.textContent = opt.dataset.color;
+    name.classList.remove('text-muted');
+    opt.parentElement.querySelectorAll('.color-opt').forEach(o => o.classList.remove('selected'));
+    opt.classList.add('selected');
+    opt.parentElement.classList.remove('open');
+    recomputeOverview();
+    return;
+  }
+});
+// Close any open colour menu when clicking outside it
+document.addEventListener('click', e => {
+  if (!e.target.closest('.color-picker')) {
+    document.querySelectorAll('.color-menu.open').forEach(m => m.classList.remove('open'));
+  }
+});
+rollList.addEventListener('input', recomputeOverview);
+rollList.addEventListener('change', recomputeOverview);
+rollList.addEventListener('keyup', recomputeOverview);
+document.getElementById('sendBatchModal').addEventListener('shown.bs.modal', recomputeOverview);
+// Show/hide the "new product" text box when "Other" is chosen
+rollList.addEventListener('change', e => {
+  const sel = e.target.closest('.roll-product-select');
+  if (!sel) return;
+  const newInput = sel.closest('.roll-row').querySelector('.roll-product-new');
+  if (sel.value === '__new__') {
+    newInput.classList.remove('d-none');
+    newInput.focus();
+  } else {
+    newInput.classList.add('d-none');
+    newInput.value = '';
+  }
+  recomputeOverview();
+});
+addRollRow();  // start with one empty roll
+
+// ===== Color×Size matrix: live row/col/grand totals + warning =====
+// A batch can show several product tables in one modal. Row/col/grand totals
+// are scoped to each table; the warning banner uses the batch-wide grand total.
+function recalcMatrix(batchId) {
+  const modal = document.getElementById('receiveModal' + batchId);
+  if (!modal) return;
+  let batchGrand = 0;
+
+  modal.querySelectorAll('.matrix-table').forEach(table => {
+    const rowTotals = {};
+    const colTotals = {};
+    table.querySelectorAll('.cell-qty').forEach(cell => {
+      const tr = cell.closest('tr');
+      const td = cell.closest('td');
+      const tdsInRow = Array.from(tr.querySelectorAll('td'));
+      const colIdx = tdsInRow.indexOf(td) - 1; // first td is color label
+      const q = parseInt(cell.value) || 0;
+      rowTotals[tr.rowIndex] = (rowTotals[tr.rowIndex] || 0) + q;
+      colTotals[colIdx] = (colTotals[colIdx] || 0) + q;
+      batchGrand += q;
+    });
+    let tableGrand = 0;
+    table.querySelectorAll('.row-total').forEach(el => {
+      const tr = el.closest('tr');
+      const v = rowTotals[tr.rowIndex] || 0;
+      el.textContent = v;
+      tableGrand += v;
+    });
+    table.querySelectorAll('.col-total').forEach(el => {
+      const idx = parseInt(el.dataset.col);
+      el.textContent = colTotals[idx] || 0;
+    });
+    const grandEl = table.querySelector('.grand-total');
+    if (grandEl) grandEl.textContent = tableGrand;
+  });
+
+  // Warning banner uses the batch-wide total across all product tables
+  const sample = modal.querySelector('.cell-qty');
+  if (sample && sample.dataset.totalExpected) {
+    showReceiptWarning(batchId, batchGrand, parseInt(sample.dataset.already)||0, parseInt(sample.dataset.totalExpected)||0);
+  }
+}
+
+document.querySelectorAll('.cell-qty').forEach(cell => {
+  // Pull data from the modal-level info into each cell so warning logic works
+  const batchId = cell.dataset.batch;
+  const modal = document.getElementById('receiveModal' + batchId);
+  cell.addEventListener('input', () => recalcMatrix(batchId));
+});
+
+// Compute "already / total expected" by reading the alert in the modal header
+function showReceiptWarning(id, thisTrip, already, totalExpected) {
+  const warn = document.getElementById('warning_' + id);
+  if (!warn) return;
+  if (thisTrip <= 0) { warn.style.display = 'none'; return; }
+  const newTotal = already + thisTrip;
+  const newRemaining = totalExpected - newTotal;
+  warn.style.display = 'block';
+  if (newTotal > totalExpected) {
+    warn.className = 'alert alert-warning mt-3';
+    warn.innerHTML = `<i class="fas fa-exclamation-circle me-2"></i>This brings the total to <strong>${newTotal}/${totalExpected}</strong> — over by ${newTotal - totalExpected}.`;
+  } else if (newTotal === totalExpected) {
+    warn.className = 'alert alert-success mt-3';
+    warn.innerHTML = `<i class="fas fa-check-circle me-2"></i>This will complete the batch — <strong>${newTotal}/${totalExpected}</strong>.`;
+  } else {
+    warn.className = 'alert alert-info mt-3';
+    warn.innerHTML = `<i class="fas fa-info-circle me-2"></i>After saving: <strong>${newTotal}/${totalExpected}</strong>. Still waiting for <strong>${newRemaining}</strong>.`;
+  }
+}
+
+// Inject data-already / data-total-expected on each cell so the warning works
+document.querySelectorAll('.cell-qty').forEach(cell => {
+  const batchId = cell.dataset.batch;
+  // Find the matching recv-actual data — fall back to reading from the alert text
+  // We'll embed via a hidden span inside the modal
+});
+
+// ===== Flat-input fallback: live preview of new running total + warnings =====
+document.querySelectorAll('.recv-actual').forEach(input => {
+  input.addEventListener('input', () => {
+    const remaining = parseInt(input.dataset.expected) || 0;
+    const totalExpected = parseInt(input.dataset.totalExpected) || 0;
+    const already = parseInt(input.dataset.already) || 0;
+    const thisTrip = parseInt(input.value) || 0;
+    const id = input.dataset.batch;
+    const warn = document.getElementById('warning_' + id);
+    if (!warn || thisTrip <= 0) { if (warn) warn.style.display = 'none'; return; }
+
+    const newTotal = already + thisTrip;
+    const newRemaining = totalExpected - newTotal;
+    warn.style.display = 'block';
+
+    if (thisTrip > remaining) {
+      const overshoot = thisTrip - remaining;
+      warn.className = 'alert alert-warning mt-3';
+      warn.innerHTML = `<i class="fas fa-exclamation-circle me-2"></i>You're entering <strong>${thisTrip}</strong> but only <strong>${remaining}</strong> are still due. New total would be <strong>${newTotal}</strong>, which is <strong>${overshoot}</strong> over the expected ${totalExpected}.`;
+    } else if (newTotal === totalExpected) {
+      warn.className = 'alert alert-success mt-3';
+      warn.innerHTML = `<i class="fas fa-check-circle me-2"></i>This will complete the batch — <strong>${newTotal}/${totalExpected}</strong> pieces received.`;
+    } else if (newTotal > 0 && newTotal < totalExpected) {
+      warn.className = 'alert alert-info mt-3';
+      warn.innerHTML = `<i class="fas fa-info-circle me-2"></i>After this receipt: <strong>${newTotal}/${totalExpected}</strong> pieces. Still waiting for <strong>${newRemaining}</strong>.`;
+    }
+  });
+});
+</script>
+{% endblock %}

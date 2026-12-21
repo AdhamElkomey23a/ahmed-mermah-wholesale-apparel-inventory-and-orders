@@ -1,0 +1,328 @@
+{% extends "base.html" %}
+{% set is_out = (mode == 'out') %}
+{% block title %}{{ 'Clock Out' if is_out else 'Clock In' }} - Wholesale Management{% endblock %}
+
+{% block content %}
+<style>
+  .returns-card { border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.04); }
+  .camera-frame {
+    position: relative; width: 100%; max-width: 480px; margin: 0 auto;
+    aspect-ratio: 4/3; background: #111; border-radius: 12px;
+    overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+  }
+  .camera-frame video, .camera-frame canvas, .camera-frame img {
+    width: 100%; height: 100%; object-fit: cover; display: block;
+  }
+  .camera-frame .placeholder {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    color: #9ca3af; font-size: 0.9rem; gap: 0.5rem; padding: 1rem; text-align: center;
+  }
+  .camera-frame canvas { display: none; }
+  .gps-pill {
+    display: inline-flex; align-items: center; gap: 0.4rem;
+    padding: 0.3rem 0.75rem; border-radius: 999px; font-size: 0.85rem; font-weight: 600;
+    background: #f3f4f6; color: #6b7280;
+  }
+  .gps-pill.ok { background: #d1fae5; color: #065f46; }
+  .gps-pill.error { background: #fee2e2; color: #991b1b; }
+  .photo-thumb { width: 46px; height: 46px; object-fit: cover; border-radius: 6px; border: 1px solid #e5e7eb; cursor: pointer; }
+  .table-soft thead th { background: #f9fafb; color: #374151; font-weight: 600; border-bottom: 2px solid #e5e7eb; }
+  .table-soft tbody td { color: #1f2937; vertical-align: middle; }
+  .mode-tabs .btn { border-radius: 999px; }
+</style>
+
+<div class="container-fluid mt-4">
+  <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-3">
+    <div>
+      <h1 class="h3 fw-bold mb-1">
+        {% if is_out %}<i class="fas fa-door-open me-2 text-primary"></i>Clock Out{% else %}<i class="fas fa-camera me-2 text-success"></i>Clock In{% endif %}
+        <small class="text-muted ms-2" dir="rtl" style="font-size:0.6em;">{{ 'تسجيل الانصراف' if is_out else 'تسجيل الحضور' }}</small>
+      </h1>
+      <p class="text-muted mb-0">
+        {% if is_out %}Take a selfie when you leave — your exact time and GPS location are recorded.
+        {% else %}Take a selfie when you arrive — your exact time and GPS location are recorded.{% endif %}
+      </p>
+    </div>
+    <div class="d-flex gap-2 mode-tabs">
+      <a href="{{ url_for('attendance_clock_in') }}" class="btn btn-sm {{ 'btn-success' if not is_out else 'btn-outline-secondary' }}"><i class="fas fa-camera me-1"></i>Clock In</a>
+      <a href="{{ url_for('attendance_clock_out') }}" class="btn btn-sm {{ 'btn-primary' if is_out else 'btn-outline-secondary' }}"><i class="fas fa-door-open me-1"></i>Clock Out</a>
+      {% if current_user.is_admin() %}
+      <a href="{{ url_for('attendance') }}" class="btn btn-sm btn-outline-secondary"><i class="fas fa-list me-1"></i>Attendance</a>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="row g-4">
+    <div class="col-lg-7">
+      <div class="returns-card p-4">
+        <h5 class="mb-3">
+          {% if is_out %}<i class="fas fa-camera me-2 text-primary"></i>Capture Clock-Out
+          {% else %}<i class="fas fa-camera me-2 text-success"></i>Capture Clock-In{% endif %}
+        </h5>
+
+        <form method="POST" action="{{ url_for('attendance_clock_out' if is_out else 'attendance_clock_in') }}" id="clockForm">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+          <input type="hidden" name="photo" id="photoData">
+          <input type="hidden" name="latitude" id="latData">
+          <input type="hidden" name="longitude" id="lngData">
+          <input type="hidden" name="accuracy" id="accData">
+
+          {% if current_user.is_admin() %}
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Worker</label>
+            <select class="form-select form-select-lg" name="worker_id" id="workerSelect" required>
+              <option value="">— Select worker —</option>
+              {% for w in workers %}
+                <option value="{{ w.id }}">{{ w.name }} ({{ w.department }})</option>
+              {% endfor %}
+            </select>
+            <small class="text-muted">Admin: pick any active worker. Workers see no picker — they clock as themselves.</small>
+          </div>
+          {% elif my_worker %}
+          <div class="mb-3 alert alert-light border d-flex align-items-center gap-3">
+            <i class="fas fa-user-check fa-2x text-success"></i>
+            <div>
+              <div class="text-muted small">{{ 'Clocking out as' if is_out else 'Clocking in as' }}</div>
+              <div class="fs-5 fw-bold">{{ my_worker.name }}</div>
+              <div class="small text-muted">{{ my_worker.department }} · {{ my_worker.assigned_brand }}</div>
+            </div>
+            <input type="hidden" id="workerSelect" value="{{ my_worker.id }}">
+          </div>
+          {% else %}
+          <div class="alert alert-warning">
+            <i class="fas fa-exclamation-triangle me-2"></i>
+            <strong>No worker linked to your account.</strong>
+            Ask an admin to link your login (<code>{{ current_user.username }}</code>) to a worker record.
+          </div>
+          {% endif %}
+
+          <div class="camera-frame mb-3" id="cameraFrame">
+            <video id="cameraVideo" autoplay playsinline muted style="display:none;"></video>
+            <canvas id="cameraCanvas"></canvas>
+            <img id="capturedPhoto" alt="" style="display:none;">
+            <div class="placeholder" id="cameraPlaceholder">
+              <i class="fas fa-camera fa-2x"></i>
+              <span>Click "Start Camera" to begin</span>
+              <small class="text-muted">Your browser will ask for camera + location permission. Both are required.</small>
+            </div>
+          </div>
+
+          <div class="d-flex gap-2 mb-3 flex-wrap">
+            <button type="button" class="btn btn-outline-primary" id="startCamBtn" onclick="startCamera()"><i class="fas fa-video me-1"></i>Start Camera</button>
+            <button type="button" class="btn btn-primary" id="captureBtn" onclick="capturePhoto()" disabled><i class="fas fa-camera me-1"></i>Capture</button>
+            <button type="button" class="btn btn-outline-secondary" id="retakeBtn" onclick="retakePhoto()" disabled><i class="fas fa-redo me-1"></i>Retake</button>
+          </div>
+
+          <div class="mb-3">
+            <span class="gps-pill" id="gpsPill"><i class="fas fa-location-dot"></i><span id="gpsText">Location not yet captured</span></span>
+          </div>
+
+          <button type="submit" class="btn {{ 'btn-primary' if is_out else 'btn-success' }} btn-lg w-100" id="submitBtn" disabled>
+            <i class="fas fa-{{ 'door-open' if is_out else 'check' }} me-2"></i>{{ 'Clock Out Now' if is_out else 'Clock In Now' }}
+          </button>
+        </form>
+
+        {% if success_worker_id %}
+        <div class="alert alert-success mt-3 mb-0">
+          <i class="fas fa-check-circle me-2"></i>{{ 'Clock-out' if is_out else 'Clock-in' }} saved successfully.
+        </div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="col-lg-5">
+      <div class="returns-card p-3 h-100">
+        <h5 class="mb-3">
+          <i class="fas fa-users me-2 text-primary"></i>
+          {% if current_user.is_admin() %}Today — {{ records|length }} worker(s){% else %}Your Status Today{% endif %}
+        </h5>
+
+        {% if current_user.is_admin() %}
+        <div class="table-responsive">
+          <table class="table table-soft table-sm align-middle">
+            <thead><tr><th></th><th>Worker</th><th>In</th><th>Out</th><th>GPS</th></tr></thead>
+            <tbody>
+            {% for a in records %}
+              <tr>
+                <td>
+                  {% set thumb = a.photo_out if is_out else a.photo %}
+                  {% if thumb %}
+                    <img src="{{ thumb }}" alt="" class="photo-thumb" onclick="openPhoto(this.src)">
+                  {% else %}
+                    <div class="photo-thumb bg-light d-flex align-items-center justify-content-center"><i class="fas fa-user text-muted"></i></div>
+                  {% endif %}
+                </td>
+                <td><strong>{{ a.worker.name }}</strong><br><small class="text-muted">{{ a.worker.department }}</small></td>
+                <td><small>{% if a.clock_in_at %}{{ a.clock_in_at.strftime('%H:%M') }}{% else %}—{% endif %}</small></td>
+                <td>
+                  <small>
+                    {% if a.clock_out_at %}{{ a.clock_out_at.strftime('%H:%M') }}
+                    {% elif a.clock_in_at %}<span class="badge bg-warning text-dark">still in</span>
+                    {% else %}—{% endif %}
+                  </small>
+                </td>
+                <td>
+                  {% set lat = a.latitude_out if is_out else a.latitude %}
+                  {% set lng = a.longitude_out if is_out else a.longitude %}
+                  {% if lat and lng %}
+                    <a href="https://www.google.com/maps?q={{ lat }},{{ lng }}" target="_blank" class="small"><i class="fas fa-map-marker-alt me-1"></i>map</a>
+                  {% else %}<small class="text-muted">—</small>{% endif %}
+                </td>
+              </tr>
+            {% else %}
+              <tr><td colspan="5" class="text-center text-muted py-4">No activity yet today.</td></tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+          {% if records %}
+            {% set me = records[0] %}
+            <div class="text-center">
+              {% set myphoto = me.photo_out if is_out else me.photo %}
+              {% if myphoto %}<img src="{{ myphoto }}" alt="" style="max-width:200px;border-radius:8px;margin-bottom:0.75rem;">{% endif %}
+              <div class="mb-2">
+                {% if me.clock_in_at %}<span class="badge bg-success fs-6">In at {{ me.clock_in_at.strftime('%H:%M') }}</span>{% endif %}
+                {% if me.clock_out_at %}<span class="badge bg-primary fs-6">Out at {{ me.clock_out_at.strftime('%H:%M') }}</span>{% endif %}
+              </div>
+              {% if me.clock_in_at and not me.clock_out_at and not is_out %}
+                <p class="text-muted small">You're clocked in. Use Clock Out when you leave.</p>
+              {% elif me.clock_in_at and me.clock_out_at %}
+                <p class="text-muted small">Worked {{ me.worked_duration_str }} today.</p>
+              {% endif %}
+            </div>
+          {% else %}
+            <div class="text-center py-4 text-muted">
+              <i class="fas fa-circle-info fa-2x mb-2"></i>
+              <p>You haven't {{ 'clocked out' if is_out else 'clocked in' }} yet today.</p>
+              {% if is_out %}<p class="small">You must clock in first.</p>{% endif %}
+            </div>
+          {% endif %}
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="photoModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content"><div class="modal-body p-0"><img id="lightboxImg" src="" style="width:100%; display:block;"></div></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const video = document.getElementById('cameraVideo');
+const canvas = document.getElementById('cameraCanvas');
+const captured = document.getElementById('capturedPhoto');
+const placeholder = document.getElementById('cameraPlaceholder');
+const startBtn = document.getElementById('startCamBtn');
+const capBtn   = document.getElementById('captureBtn');
+const retBtn   = document.getElementById('retakeBtn');
+const submitBtn= document.getElementById('submitBtn');
+const photoData= document.getElementById('photoData');
+const gpsPill  = document.getElementById('gpsPill');
+const gpsText  = document.getElementById('gpsText');
+const latInput = document.getElementById('latData');
+const lngInput = document.getElementById('lngData');
+const accInput = document.getElementById('accData');
+let stream = null;
+
+function updateSubmitState() {
+  const ws = document.getElementById('workerSelect');
+  const ok = !!photoData.value && ws && ws.value;
+  submitBtn.disabled = !ok;
+}
+
+function getLocation() {
+  if (!navigator.geolocation) {
+    gpsPill.classList.add('error');
+    gpsText.textContent = 'Geolocation not supported by this browser';
+    return;
+  }
+  navigator.geolocation.getCurrentPosition(
+    pos => {
+      latInput.value = pos.coords.latitude;
+      lngInput.value = pos.coords.longitude;
+      accInput.value = pos.coords.accuracy;
+      gpsPill.classList.remove('error');
+      gpsPill.classList.add('ok');
+      gpsText.textContent = `Location captured (±${Math.round(pos.coords.accuracy)}m)`;
+    },
+    err => {
+      gpsPill.classList.add('error');
+      gpsText.textContent = 'Location not available — ' + (err.message || 'permission denied');
+    },
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+  );
+}
+
+async function startCamera() {
+  try {
+    placeholder.style.display = 'none';
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+      audio: false
+    });
+    video.srcObject = stream;
+    video.style.display = 'block';
+    startBtn.disabled = true;
+    capBtn.disabled = false;
+  } catch (err) {
+    placeholder.style.display = 'flex';
+    placeholder.innerHTML = '<i class="fas fa-exclamation-triangle text-warning fa-2x"></i>' +
+      '<span>Camera blocked or unavailable</span>' +
+      '<small class="text-muted">' + (err.message || err) + '</small>';
+  }
+  getLocation();
+}
+
+function capturePhoto() {
+  const w = video.videoWidth, h = video.videoHeight;
+  if (!w || !h) return;
+  const targetW = Math.min(640, w);
+  const scale = targetW / w;
+  canvas.width = targetW;
+  canvas.height = Math.round(h * scale);
+  canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.7);
+  photoData.value = dataUrl;
+  captured.src = dataUrl;
+  captured.style.display = 'block';
+  video.style.display = 'none';
+  capBtn.disabled = true;
+  retBtn.disabled = false;
+  if (!latInput.value) getLocation();   // retry GPS if it failed earlier
+  updateSubmitState();
+}
+
+function retakePhoto() {
+  captured.style.display = 'none';
+  video.style.display = 'block';
+  photoData.value = '';
+  capBtn.disabled = false;
+  retBtn.disabled = true;
+  updateSubmitState();
+}
+
+const _ws = document.getElementById('workerSelect');
+if (_ws && _ws.tagName === 'SELECT') _ws.addEventListener('change', updateSubmitState);
+updateSubmitState();
+
+document.getElementById('clockForm').addEventListener('submit', () => {
+  submitBtn.disabled = true;
+  submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Saving...';
+});
+
+window.addEventListener('beforeunload', () => {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+});
+
+function openPhoto(src) {
+  document.getElementById('lightboxImg').src = src;
+  new bootstrap.Modal(document.getElementById('photoModal')).show();
+}
+</script>
+{% endblock %}

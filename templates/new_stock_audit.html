@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+
+{% block title %}New Stock Audit - جرد جديد{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h3 class="mb-0">New Stock Audit <small class="text-muted" dir="rtl">جرد جديد</small></h3>
+            <small class="text-muted">Enter the real count for each item. Leave blank to skip. / أدخل العدد الفعلي لكل صنف.</small>
+        </div>
+        <a href="{{ url_for('stock_audit') }}" class="btn btn-outline-secondary"><i class="fas fa-arrow-left"></i> Back</a>
+    </div>
+
+    <form method="POST">
+        <div class="card mb-4">
+            <div class="card-body">
+                <div class="row g-3">
+                    <div class="col-md-4">
+                        <label class="form-label">Date / التاريخ</label>
+                        <input type="date" name="date" value="{{ today.isoformat() }}" class="form-control" required>
+                    </div>
+                    <div class="col-md-5">
+                        <label class="form-label">Title / العنوان</label>
+                        <input type="text" name="title" class="form-control" value="Weekly audit — {{ today.strftime('%Y-%m-%d') }}">
+                    </div>
+                    <div class="col-md-3 d-flex align-items-end">
+                        <button type="submit" class="btn btn-primary w-100"><i class="fas fa-save"></i> Save Audit / حفظ</button>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label">Notes / ملاحظات</label>
+                        <textarea name="notes" rows="2" class="form-control" placeholder="Optional notes..."></textarea>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        {% if grouped %}
+            {% for product_name, items in grouped.items() %}
+            <div class="card mb-3">
+                <div class="card-header" style="background:#f1f5f9;">
+                    <strong>{{ product_name }}</strong>
+                    <small class="text-muted">— {{ items|length }} variant(s)</small>
+                </div>
+                <div class="card-body p-0">
+                    <table class="table table-sm mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Storage</th>
+                                <th>Color / اللون</th>
+                                <th>Size / المقاس</th>
+                                <th class="text-end">System / في النظام</th>
+                                <th style="width:180px;">Real count / العدد الفعلي</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for inv in items %}
+                            <tr>
+                                <td><span class="badge bg-secondary">{{ inv.storage_type }}</span></td>
+                                <td>{{ inv.color }}</td>
+                                <td>{{ inv.size or '—' }}</td>
+                                <td class="text-end fw-bold">{{ inv.quantity }}</td>
+                                <td>
+                                    <input type="number" min="0" name="real_{{ inv.id }}"
+                                           class="form-control form-control-sm" placeholder="—">
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            {% endfor %}
+        {% else %}
+            <div class="alert alert-info">
+                No inventory items found. Add stock first before running an audit. / لا يوجد مخزون. أضف المنتجات أولاً.
+            </div>
+        {% endif %}
+
+        {% if grouped %}
+        <div class="d-flex justify-content-end mb-5">
+            <button type="submit" class="btn btn-primary btn-lg"><i class="fas fa-save"></i> Save Audit / حفظ الجرد</button>
+        </div>
+        {% endif %}
+    </form>
+</div>
+{% endblock %}
